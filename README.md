@@ -56,8 +56,10 @@
 本项目本身只是编码器实现。要在真机上听到它的效果，需要配合我们的
 **CodecInjector 蓝牙注入项目**：
 
-🔗 **[github.com/wxxsfxyzm/CodecInjector](https://github.com/wxxsfxyzm/CodecInjector)**
+🔗 **[github.com/LostMyMind/CodecInjectorL2HC](https://github.com/LostMyMind/CodecInjectorL2HC)**（用 `main` 分支）
 
+它是 [wxxsfxyzm/CodecInjector](https://github.com/wxxsfxyzm/CodecInjector) 的 L2HC 版本 fork
+——上游尚未合并 L2HC，所以要用这个 fork 的 `main` 分支，而不是上游仓库。
 该项目是一个 LSPosed 模块，把 L2HC 注入安卓蓝牙栈，并支持把编码器 so
 替换成洁净室实现来做 A/B 对照。具体装机与重打包步骤见本项目
 `docs/cleanroom-playback-test-plan.md`。
@@ -133,8 +135,10 @@ arbitrary signals.
 This project is only the encoder implementation. To hear it on a real device,
 use our **CodecInjector** LSPosed injection project:
 
-🔗 **[github.com/wxxsfxyzm/CodecInjector](https://github.com/wxxsfxyzm/CodecInjector)**
+🔗 **[github.com/LostMyMind/CodecInjectorL2HC](https://github.com/LostMyMind/CodecInjectorL2HC)** (use the `main` branch)
 
+It is an L2HC fork of [wxxsfxyzm/CodecInjector](https://github.com/wxxsfxyzm/CodecInjector) —
+the upstream has not merged L2HC yet, so use this fork's `main` branch, not the upstream repo.
 It injects L2HC into the Android Bluetooth stack and supports swapping in the
 clean-room encoder `.so` for A/B comparison. See
 `docs/cleanroom-playback-test-plan.md` for install and repackaging steps.
