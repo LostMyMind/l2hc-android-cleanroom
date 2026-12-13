@@ -10,6 +10,8 @@
 
 ## 中文
 
+> 📋 换设备/复现环境见 [交接文档](docs/HANDOVER.md)（easytier 连接、SSH、仓库、设备、工具路径全覆盖）。
+
 **一个用 MIT 许可的洁净室（clean-room）实现，替换安卓蓝牙栈中专有 L2HC 编码器的实验项目。**
 
 > ⚠️ **实验性项目，不可用于日常。** 目前 96 kHz 采样率下的编码存在杂音问题，仍在修复中；
@@ -77,6 +79,8 @@
 <a id="readme-en"></a>
 
 ## English
+
+> 📋 Switching machines / reproducing the environment: see [HANDOVER](docs/HANDOVER.md) (easytier, SSH, repos, device, tools).
 
 **An experimental project that replaces the proprietary L2HC encoder in the Android
 Bluetooth stack with an MIT-licensed clean-room implementation.**
