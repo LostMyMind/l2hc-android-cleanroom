@@ -62,7 +62,7 @@
 ——上游尚未合并 L2HC，所以要用这个 fork 的 `main` 分支，而不是上游仓库。
 该项目是一个 LSPosed 模块，把 L2HC 注入安卓蓝牙栈，并支持把编码器 so
 替换成洁净室实现来做 A/B 对照。具体装机与重打包步骤见本项目
-`docs/cleanroom-playback-test-plan.md`。
+`docs/cleanroom-playback-test-plan.md`；逐位分析工具见 `tools/unidbg-analysis/`。
 
 ### 环境门槛
 
@@ -141,7 +141,7 @@ It is an L2HC fork of [wxxsfxyzm/CodecInjector](https://github.com/wxxsfxyzm/Cod
 the upstream has not merged L2HC yet, so use this fork's `main` branch, not the upstream repo.
 It injects L2HC into the Android Bluetooth stack and supports swapping in the
 clean-room encoder `.so` for A/B comparison. See
-`docs/cleanroom-playback-test-plan.md` for install and repackaging steps.
+`docs/cleanroom-playback-test-plan.md` for install and repackaging steps; bit-level analysis tools are in `tools/unidbg-analysis/`.
 
 ### Requirements
 
