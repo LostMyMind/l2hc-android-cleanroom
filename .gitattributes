@@ -1,0 +1,6 @@
+# Keep source and scripts LF (matches upstream l2hc-native)
+*.c text eol=lf
+*.h text eol=lf
+*.sh text eol=lf
+*.md text eol=lf
+LICENSE text eol=lf
