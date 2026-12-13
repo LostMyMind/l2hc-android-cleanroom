@@ -10,7 +10,7 @@
 
 ## 中文
 
-> 📋 换设备/复现环境见 [交接文档](docs/HANDOVER.md)（easytier 连接、SSH、仓库、设备、工具路径全覆盖）。
+> 📋 换设备/复现环境：本地有 `docs/HANDOVER.md`（含明文凭证，已 gitignore，不随仓库分发）。新设备需从安全渠道重新获取 easytier/SSH 凭证后重建。
 
 **一个用 MIT 许可的洁净室（clean-room）实现，替换安卓蓝牙栈中专有 L2HC 编码器的实验项目。**
 
@@ -80,7 +80,7 @@
 
 ## English
 
-> 📋 Switching machines / reproducing the environment: see [HANDOVER](docs/HANDOVER.md) (easytier, SSH, repos, device, tools).
+> 📋 Switching machines: a local `docs/HANDOVER.md` exists (contains plaintext credentials, gitignored, not distributed). On a new machine, obtain easytier/SSH credentials via a secure channel and recreate it.
 
 **An experimental project that replaces the proprietary L2HC encoder in the Android
 Bluetooth stack with an MIT-licensed clean-room implementation.**

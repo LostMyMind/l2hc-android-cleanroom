@@ -1,0 +1,3 @@
+# Handover doc contains plaintext credentials (SSH password, easytier secret).
+# Kept locally only — never commit. Regenerate from a secure channel on a new machine.
+docs/HANDOVER.md
