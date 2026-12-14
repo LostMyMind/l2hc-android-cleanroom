@@ -1378,44 +1378,87 @@ static void huawei_scale_search(L2hcEncoderState *st) {
 }
 
 #if CLEANROOM_FIX_96K_JOINT
-/* Huawei gain-loop shape: per-channel scale plus frac-driven high-to-low demotion.
- * Search (scale0, scale1, frac) for the packing that most fills the spectral
- * budget without exceeding it. */
-static void joint_scale_frac_search(L2hcEncoderState *st) {
-    int best0 = 8, best1 = 8, bestf = 0, best_bits = -1;
-    int lo = 4, hi = 16;
-    for (int a = lo; a <= hi; a++) {
-        for (int b = (st->channels == 2 ? lo : a); b <= hi; b++) {
-            for (int fg = 0; fg < 8; fg++) {
-                st->ch_scale[0] = a;
-                st->ch_scale[1] = (st->channels == 2) ? b : a;
-                st->frac_gain = fg;
-                set_bdqs_scale(st, 0, a);
-                quantize_spectrum(st, 0);
-                if (st->channels == 2) {
-                    set_bdqs_scale(st, 1, b);
-                    quantize_spectrum(st, 1);
-                }
-                int bits = count_frame_exact_bits(st);
-                if (bits <= st->target_frame_bits && bits > best_bits) {
-                    best_bits = bits;
-                    best0 = a;
-                    best1 = b;
-                    bestf = fg;
-                }
-            }
+/* Per-channel Huawei gain loop: binary-search psy scale, then frac refinement. */
+static int joint_rough_bits(L2hcEncoderState *st, int ch, int gain, int frac) {
+    const int16_t *tbl = get_active_band_table(st);
+    int16_t widths[L2HC_NUM_BANDS], bds[L2HC_NUM_BANDS];
+    int active = 0;
+    for (int b = 0; b < L2HC_NUM_BANDS; b++) {
+        widths[b] = tbl[b + 1] - tbl[b];
+        int bd = st->scale_factors[ch][b] - gain;
+        if (bd < 0) bd = 0;
+        bds[b] = (int16_t)bd;
+        if (bd > 0) active += widths[b];
+    }
+    if (frac > 0) {
+        int budget = (active * frac) >> 3;
+        for (int b = L2HC_NUM_BANDS - 1; b >= 0 && budget >= 1; b--) {
+            if (bds[b] > 0) { bds[b]--; budget -= widths[b]; }
         }
     }
-    st->ch_scale[0] = best0;
-    st->ch_scale[1] = best1;
-    st->frac_gain = bestf;
-    st->global_gain = -8;   /* Huawei gain field is constant 0x10 (ms=1, gain=-8) */
-    set_bdqs_scale(st, 0, best0); quantize_spectrum(st, 0);
-    if (st->channels == 2) { set_bdqs_scale(st, 1, best1); quantize_spectrum(st, 1); }
+    return count_bits_rough(bds, L2HC_NUM_BANDS, widths);
+}
+
+static int joint_exact_bits(L2hcEncoderState *st, int ch) {
+    int other = 1 - ch;
+    int32_t save_q[L2HC_MAX_FRAME_SAMPLES];
+    int16_t save_s[L2HC_MAX_FRAME_SAMPLES];
+    memcpy(save_q, st->q_mdct[other], sizeof(save_q));
+    memcpy(save_s, st->q_sign[other], sizeof(save_s));
+    memset(st->q_mdct[other], 0, sizeof(save_q));
+    memset(st->q_sign[other], 0, sizeof(save_s));
+    int bits = count_frame_exact_bits(st);
+    memcpy(st->q_mdct[other], save_q, sizeof(save_q));
+    memcpy(st->q_sign[other], save_s, sizeof(save_s));
+    return bits;
+}
+
+static void joint_scale_frac_search(L2hcEncoderState *st) {
+    int fracs[L2HC_MAX_CHANNELS] = {0};
+    for (int ch = 0; ch < st->channels; ch++) {
+        int gain = 23, frac = 0, step = 32;
+        while (step > 1) {
+            step >>= 1;
+            int bits = joint_rough_bits(st, ch, gain, frac);
+            if (bits > st->target_frame_bits) {
+                gain += step; if (gain > 23) gain = 23;
+            } else {
+                gain -= step; if (gain < -8) gain = -8;
+            }
+        }
+        for (;;) {
+            st->ch_scale[ch] = gain;
+            st->frac_gain = frac;
+            set_bdqs_scale(st, ch, gain);
+            quantize_spectrum(st, ch);
+            int bits = joint_exact_bits(st, ch);
+            if (bits <= st->target_frame_bits || gain >= 23) break;
+            frac++;
+            if (frac == 8) { frac = 0; gain++; }
+            if (gain > 23) { gain = 23; frac = 7; break; }
+        }
+        st->ch_scale[ch] = gain;
+        fracs[ch] = frac;
 #if CLEANROOM_TRACE_96K_JOINT
-    fprintf(stderr, "JOINT sc=%d,%d fg=%d bits=%d target=%d\n",
-            best0, best1, bestf, best_bits, st->target_frame_bits);
+        fprintf(stderr, "JOINT ch%d gain=%d frac=%d bits=%d\n", ch, gain, frac, joint_exact_bits(st, ch));
+        for (int g = 10; g <= 14; g++) {
+            for (int f = 0; f < 8; f++) {
+                st->ch_scale[ch] = g; st->frac_gain = f;
+                set_bdqs_scale(st, ch, g);
+                quantize_spectrum(st, ch);
+                fprintf(stderr, "JOINTBITS ch%d gain=%d fg=%d bits=%d\n", ch, g, f, joint_exact_bits(st, ch));
+            }
+        }
+        st->ch_scale[ch] = gain; set_bdqs_scale(st, ch, gain);
+        st->frac_gain = frac;
+        quantize_spectrum(st, ch);
 #endif
+    }
+    st->global_gain = -8;   /* Huawei gain field constant 0x10 (ms=1, gain=-8) */
+    for (int ch = 0; ch < st->channels; ch++) {
+        st->frac_gain = fracs[ch];
+        quantize_spectrum(st, ch);
+    }
 }
 #endif
 #endif
