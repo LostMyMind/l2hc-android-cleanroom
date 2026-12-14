@@ -759,9 +759,15 @@ static void select_band_table_and_compute_sf(L2hcEncoderState *st) {
             st->ch_table[ch] = best_ct;
         }
         st->band_table_idx = st->ch_table[0];
+#if CLEANROOM_FIX_96K_BANDTAB_FORCE >= 0
+        st->band_table_idx = CLEANROOM_FIX_96K_BANDTAB_FORCE;
+#endif
     }
 #endif
     st->band_table_idx = best_t;
+#if CLEANROOM_FIX_96K_BANDTAB_FORCE >= 0 && CLEANROOM_FIX_96K_HWSF
+    if (N == 960) st->band_table_idx = CLEANROOM_FIX_96K_BANDTAB_FORCE;
+#endif
     const int16_t *tbl = &band_tables[best_t * 33];
     for (int ch = 0; ch < st->channels; ch++) {
         const float *spec = st->mdct_buf[ch];
@@ -1657,6 +1663,18 @@ static const int16_t *get_ch_band_table(const L2hcEncoderState *st, int ch);
 #ifndef CLEANROOM_FIX_96K_RES_INTER
 #define CLEANROOM_FIX_96K_RES_INTER 0
 #endif
+#ifndef CLEANROOM_FIX_96K_RES_RANK_CH
+#define CLEANROOM_FIX_96K_RES_RANK_CH 0
+#endif
+#ifndef CLEANROOM_FIX_96K_RES_SIDE
+#define CLEANROOM_FIX_96K_RES_SIDE 0
+#endif
+#ifndef CLEANROOM_FIX_96K_RES_HALF
+#define CLEANROOM_FIX_96K_RES_HALF 0
+#endif
+#ifndef CLEANROOM_FIX_96K_BANDTAB_FORCE
+#define CLEANROOM_FIX_96K_BANDTAB_FORCE -1
+#endif
 #ifndef CLEANROOM_FIX_96K_RES_BUDGET_CH0
 #define CLEANROOM_FIX_96K_RES_BUDGET_CH0 13
 #endif
@@ -1672,11 +1690,24 @@ static void pack_mdct_res_ch(L2hcEncoderState *st, L2hcBitWriter *w, int only_ch
 #endif
     const int N = st->frame_samples;
     int peak_band = 0, max_sf = -100;
+#if CLEANROOM_FIX_96K_RES_RANK_CH
+    for (int b = 0; b < L2HC_NUM_BANDS; b++)
+        if (st->scale_factors[only_ch][b] > max_sf) { max_sf = st->scale_factors[only_ch][b]; peak_band = b; }
+    int total = L2HC_NUM_BANDS;
+#else
     for (int b = 0; b < L2HC_NUM_BANDS; b++)
         for (int ch = 0; ch < st->channels; ch++)
             if (st->scale_factors[ch][b] > max_sf) { max_sf = st->scale_factors[ch][b]; peak_band = b; }
     int total = st->channels * L2HC_NUM_BANDS;
+#endif
     int ranked[64], prio[64];
+#if CLEANROOM_FIX_96K_RES_RANK_CH
+    for (int b = 0; b < L2HC_NUM_BANDS; b++) {
+        int dist = abs(b - peak_band);
+        ranked[b] = b;
+        prio[b] = (st->bit_depths[only_ch][b] == 0) ? (L2HC_NUM_BANDS - dist) : -dist;
+    }
+#else
     for (int b = 0; b < L2HC_NUM_BANDS; b++) {
         int dist = abs(b - peak_band);
         for (int ch = 0; ch < st->channels; ch++) {
@@ -1685,6 +1716,7 @@ static void pack_mdct_res_ch(L2hcEncoderState *st, L2hcBitWriter *w, int only_ch
             prio[idx] = (st->bit_depths[ch][b] == 0) ? (L2HC_NUM_BANDS - dist) : -dist;
         }
     }
+#endif
     for (int i = 0; i < total - 1; i++)
         for (int j = 0; j < total - 1 - i; j++)
             if (prio[j] < prio[j + 1]) {
@@ -1698,13 +1730,32 @@ static void pack_mdct_res_ch(L2hcEncoderState *st, L2hcBitWriter *w, int only_ch
         if (w->total_bits - start_bit >= budget) break;
         if (w->total_bits >= st->target_frame_bits) break;
         int idx = ranked[r];
+#if CLEANROOM_FIX_96K_RES_RANK_CH
+        int band = idx, ch = only_ch;
+#else
         int band = idx / st->channels, ch = idx % st->channels;
         if (ch != only_ch) continue;
+#endif
         int bd = st->bit_depths[ch][band];
         int sb = chtbl[band], eb = chtbl[band + 1];
         if (sb >= N) continue;
         if (eb > N) eb = N;
         const float *spec = st->mdct_buf[ch];
+#if CLEANROOM_FIX_96K_RES_HALF
+        static float half_spec[L2HC_MAX_FRAME_SAMPLES];
+        if (N == 960) {
+            for (int k = 0; k < N; k++) half_spec[k] = st->mdct_buf[ch][k] * 0.5f;
+            spec = half_spec;
+        }
+#endif
+#if CLEANROOM_FIX_96K_RES_SIDE
+        static float side_spec[L2HC_MAX_FRAME_SAMPLES];
+        if (ch == 1 && N == 960) {
+            for (int k = 0; k < N; k++)
+                side_spec[k] = (st->mdct_buf[0][k] - st->mdct_buf[1][k]) * 0.5f;
+            spec = side_spec;
+        }
+#endif
         const int32_t *q = st->q_mdct[ch];
         if (bd < 1) {
             float inv_scale = ldexpf(1.0f, 1 - st->scale_factors[ch][band]);
@@ -1713,6 +1764,10 @@ static void pack_mdct_res_ch(L2hcEncoderState *st, L2hcBitWriter *w, int only_ch
                 if (w->total_bits >= st->target_frame_bits) break;
                 float mag = fabsf(spec[k]);
                 int has = ((int)(inv_scale * mag + 0.375f) > 0) ? 1 : 0;
+#if CLEANROOM_TRACE_RES
+                fprintf(stderr, "RESB ch%d b%d k%d sf%d has=%d sgn=%d\n", ch, band, k,
+                        st->scale_factors[ch][band], has, (spec[k]>0)?1:0);
+#endif
                 bw_write(w, has, 1);
                 if (w->total_bits - start_bit >= budget) break;
                 if (has && w->total_bits < st->target_frame_bits)
