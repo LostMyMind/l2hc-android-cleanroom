@@ -795,7 +795,11 @@ static void select_band_table_and_compute_sf(L2hcEncoderState *st) {
                 const int16_t *ct = &band_tables[st->ch_table[ch] * 33];
                 float pk = 1e-10f;
                 for (int k = ct[b]; k < ct[b + 1] && k < N; k++) {
+#if CLEANROOM_FIX_96K_INJECT_SMOOTH
+                    float a = (ch == 1) ? fabsf(HW_SMOOTH_CH1[k]) : fabsf(spec[k]) * 0.5f;
+#else
                     float a = fabsf(spec[k]) * 0.5f;
+#endif
                     if (a > pk) pk = a;
                 }
                 sf = (int)ceilf(logf(pk) * 1.4426950408889634f);
@@ -830,6 +834,15 @@ static void select_band_table_and_compute_sf(L2hcEncoderState *st) {
             st->scale_factors[ch][b] = (int16_t)sf;
         }
     }
+#if CLEANROOM_FIX_96K_INJECT_SF_SIG1
+    if (N == 960) {
+        extern const int HW_SF_SIG1_CH0[32], HW_SF_SIG1_CH1[32];
+        for (int b = 0; b < 32; b++) {
+            st->scale_factors[0][b] = HW_SF_SIG1_CH0[b];
+            if (st->channels > 1) st->scale_factors[1][b] = HW_SF_SIG1_CH1[b];
+        }
+    }
+#endif
 
     /* Check if scale factors qualify for Huffman differential encoding (delta <= 6) */
     st->diff_sf_flag = 1;
@@ -1108,7 +1121,10 @@ static void quantize_spectrum(L2hcEncoderState *st, int ch) {
         float rounding = (bd == 1) ? 0.375f : 0.5f;
         for (int k = start_bin; k < end_bin; k++) {
             float val = spec[k];
-#if CLEANROOM_FIX_96K_QUANTSPEC
+#if CLEANROOM_FIX_96K_INJECT_SMOOTH
+            if (N == 960 && ch == 1) val = HW_SMOOTH_CH1[k];  /* already smoothed+scaled */
+            else if (N == 960) val *= 0.5f;
+#elif CLEANROOM_FIX_96K_QUANTSPEC
             if (N == 960) val *= 0.5f;   /* Huawei s20 vs clean 2/N */
 #endif
             int q_val = (int)(fabsf(val) * inv_step + rounding);
@@ -1693,6 +1709,15 @@ static const int16_t *get_ch_band_table(const L2hcEncoderState *st, int ch);
 #endif
 #ifndef CLEANROOM_FIX_96K_CTRL2_TABLE
 #define CLEANROOM_FIX_96K_CTRL2_TABLE -1
+#endif
+#ifndef CLEANROOM_FIX_96K_INJECT_SMOOTH
+#define CLEANROOM_FIX_96K_INJECT_SMOOTH 0
+#endif
+#ifndef CLEANROOM_FIX_96K_INJECT_SF_SIG1
+#define CLEANROOM_FIX_96K_INJECT_SF_SIG1 0
+#endif
+#if CLEANROOM_FIX_96K_INJECT_SMOOTH
+extern const float HW_SMOOTH_CH1[960];
 #endif
 #ifndef CLEANROOM_FIX_96K_RES_BUDGET_CH0
 #define CLEANROOM_FIX_96K_RES_BUDGET_CH0 13
