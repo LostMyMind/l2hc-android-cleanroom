@@ -758,6 +758,12 @@ static void select_band_table_and_compute_sf(L2hcEncoderState *st) {
             }
             st->ch_table[ch] = best_ct;
         }
+#if CLEANROOM_FIX_96K_CHTABLE_FORCE0 >= 0
+        st->ch_table[0] = CLEANROOM_FIX_96K_CHTABLE_FORCE0;
+#endif
+#if CLEANROOM_FIX_96K_CHTABLE_FORCE1 >= 0 && L2HC_MAX_CHANNELS > 1
+        if (st->channels > 1) st->ch_table[1] = CLEANROOM_FIX_96K_CHTABLE_FORCE1;
+#endif
         st->band_table_idx = st->ch_table[0];
 #if CLEANROOM_FIX_96K_BANDTAB_FORCE >= 0
         st->band_table_idx = CLEANROOM_FIX_96K_BANDTAB_FORCE;
@@ -793,6 +799,10 @@ static void select_band_table_and_compute_sf(L2hcEncoderState *st) {
                     if (a > pk) pk = a;
                 }
                 sf = (int)ceilf(logf(pk) * 1.4426950408889634f);
+#if CLEANROOM_TRACE_HWSF
+                if (b < 4) fprintf(stderr, "HWSF ch%d b%d tbl%d start=%d end=%d pk=%.1f sf=%d\n",
+                                   ch, b, st->ch_table[ch], ct[b], ct[b+1], pk, sf);
+#endif
             }
 #endif
 #if CLEANROOM_FIX_96K_SFCALC
@@ -1675,6 +1685,15 @@ static const int16_t *get_ch_band_table(const L2hcEncoderState *st, int ch);
 #ifndef CLEANROOM_FIX_96K_BANDTAB_FORCE
 #define CLEANROOM_FIX_96K_BANDTAB_FORCE -1
 #endif
+#ifndef CLEANROOM_FIX_96K_CHTABLE_FORCE0
+#define CLEANROOM_FIX_96K_CHTABLE_FORCE0 -1
+#endif
+#ifndef CLEANROOM_FIX_96K_CHTABLE_FORCE1
+#define CLEANROOM_FIX_96K_CHTABLE_FORCE1 -1
+#endif
+#ifndef CLEANROOM_FIX_96K_CTRL2_TABLE
+#define CLEANROOM_FIX_96K_CTRL2_TABLE -1
+#endif
 #ifndef CLEANROOM_FIX_96K_RES_BUDGET_CH0
 #define CLEANROOM_FIX_96K_RES_BUDGET_CH0 13
 #endif
@@ -1851,7 +1870,11 @@ static void pack_frame(L2hcEncoderState *st, L2hcBitWriter *w) {
             int gf = 0x10 | (st->ch_scale[1] - 8);
             bw_write(w, gf & 0x1f, 5);
             bw_write(w, (uint64_t)st->ch_frac[1], 3);       /* frac */
+#if CLEANROOM_FIX_96K_CTRL2_TABLE >= 0
+            bw_write(w, (uint64_t)CLEANROOM_FIX_96K_CTRL2_TABLE, 3);
+#else
             bw_write(w, (uint64_t)st->ch_table[1], 3);      /* table */
+#endif
             bw_write(w, st->diff_sf_flag, 1);               /* diff_sf */
         }
 #endif
