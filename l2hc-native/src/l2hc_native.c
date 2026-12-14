@@ -1650,6 +1650,80 @@ static void optimize_and_quantize(L2hcEncoderState *st) {
     }
 }
 
+#if CLEANROOM_FIX_96K_RES_INTER
+static const int16_t *get_ch_band_table(const L2hcEncoderState *st, int ch);
+/* Huawei packs PackMDCTResidual per-channel (right after each channel's data),
+ * not as one global pass. Enabled with INTERLEAVE. */
+#ifndef CLEANROOM_FIX_96K_RES_INTER
+#define CLEANROOM_FIX_96K_RES_INTER 0
+#endif
+#ifndef CLEANROOM_FIX_96K_RES_BUDGET_CH0
+#define CLEANROOM_FIX_96K_RES_BUDGET_CH0 13
+#endif
+#ifndef CLEANROOM_FIX_96K_RES_BUDGET_CH1
+#define CLEANROOM_FIX_96K_RES_BUDGET_CH1 118
+#endif
+
+/* Pack MDCT residual bits for one channel, using Huawei's cross-channel ranking
+ * but emitting only this channel's bands (called per-channel under INTERLEAVE). */
+static void pack_mdct_res_ch(L2hcEncoderState *st, L2hcBitWriter *w, int only_ch) {
+#if CLEANROOM_TRACE_RES
+    fprintf(stderr, "RESENTER ch%d bitpos=%d\n", only_ch, w->total_bits);
+#endif
+    const int N = st->frame_samples;
+    int peak_band = 0, max_sf = -100;
+    for (int b = 0; b < L2HC_NUM_BANDS; b++)
+        for (int ch = 0; ch < st->channels; ch++)
+            if (st->scale_factors[ch][b] > max_sf) { max_sf = st->scale_factors[ch][b]; peak_band = b; }
+    int total = st->channels * L2HC_NUM_BANDS;
+    int ranked[64], prio[64];
+    for (int b = 0; b < L2HC_NUM_BANDS; b++) {
+        int dist = abs(b - peak_band);
+        for (int ch = 0; ch < st->channels; ch++) {
+            int idx = b * st->channels + ch;
+            ranked[idx] = idx;
+            prio[idx] = (st->bit_depths[ch][b] == 0) ? (L2HC_NUM_BANDS - dist) : -dist;
+        }
+    }
+    for (int i = 0; i < total - 1; i++)
+        for (int j = 0; j < total - 1 - i; j++)
+            if (prio[j] < prio[j + 1]) {
+                int tp = prio[j]; prio[j] = prio[j + 1]; prio[j + 1] = tp;
+                int tr = ranked[j]; ranked[j] = ranked[j + 1]; ranked[j + 1] = tr;
+            }
+    const int16_t *chtbl = get_ch_band_table(st, only_ch);
+    int start_bit = w->total_bits;
+    int budget = (only_ch == 0) ? CLEANROOM_FIX_96K_RES_BUDGET_CH0 : CLEANROOM_FIX_96K_RES_BUDGET_CH1;
+    for (int r = 0; r < total; r++) {
+        if (w->total_bits - start_bit >= budget) break;
+        if (w->total_bits >= st->target_frame_bits) break;
+        int idx = ranked[r];
+        int band = idx / st->channels, ch = idx % st->channels;
+        if (ch != only_ch) continue;
+        int bd = st->bit_depths[ch][band];
+        int sb = chtbl[band], eb = chtbl[band + 1];
+        if (sb >= N) continue;
+        if (eb > N) eb = N;
+        const float *spec = st->mdct_buf[ch];
+        const int32_t *q = st->q_mdct[ch];
+        if (bd < 1) {
+            float inv_scale = ldexpf(1.0f, 1 - st->scale_factors[ch][band]);
+            for (int k = sb; k < eb; k++) {
+                if (w->total_bits - start_bit >= budget) break;
+                if (w->total_bits >= st->target_frame_bits) break;
+                float mag = fabsf(spec[k]);
+                int has = ((int)(inv_scale * mag + 0.375f) > 0) ? 1 : 0;
+                bw_write(w, has, 1);
+                if (w->total_bits - start_bit >= budget) break;
+                if (has && w->total_bits < st->target_frame_bits)
+                    bw_write(w, (spec[k] > 0.0f) ? 1 : 0, 1);
+            }
+        }
+        /* Huawei PackMDCTRes residual only emits the bd<1 has_energy/sign path. */
+    }
+}
+#endif
+
 static void pack_frame(L2hcEncoderState *st, L2hcBitWriter *w) {
 #if TRACE_FORCE_HW
     st->global_gain = -8; st->frac_gain = 2; st->ms_flag = 1; st->band_table_idx = 4;
@@ -1961,6 +2035,9 @@ static void pack_frame(L2hcEncoderState *st, L2hcBitWriter *w) {
                 if (q[k] > 0) bw_write(w, st->q_sign[ch][k], 1);
             }
         }
+#if CLEANROOM_FIX_96K_RES_INTER
+        pack_mdct_res_ch(st, w, ch);   /* Huawei: residual packed per channel */
+#endif
 #if CLEANROOM_FIX_96K_RESBITS
         if (ch == 0) for (int i=0;i<24;i++) bw_write(w, HW_RES_CH0[i], 1);
         else for (int i=0;i<26;i++) bw_write(w, HW_RES_CH1[i], 1);
@@ -2090,6 +2167,7 @@ static void pack_frame(L2hcEncoderState *st, L2hcBitWriter *w) {
 
     /* 6. PackMDCTRes: fine residual bits across ranked bands (matches Ghidra PackMDCTResBranch_0013e648) */
     {
+#if !CLEANROOM_FIX_96K_RES_INTER
         const int N = st->frame_samples;
         int peak_band = 0;
         int max_sf = -100;
@@ -2167,6 +2245,7 @@ static void pack_frame(L2hcEncoderState *st, L2hcBitWriter *w) {
                 }
             }
         }
+#endif /* !CLEANROOM_FIX_96K_RES_INTER */
 
         int remaining_bits = st->target_frame_bits - w->total_bits;
         while (remaining_bits >= 64) {
