@@ -333,6 +333,13 @@ static const int16_t HUAWEI_SF_96K[2][32] = {
 #define CLEANROOM_FIX_GAIN_START 0
 #endif
 
+/* 96k: M/S transform must NOT overwrite mdct_buf used for quantization.
+ * Huawei quantizes the original L/R spectrum; M/S is only a mode decision.
+ * When 1, compute M/S into a temp array for the SF cost comparison only. */
+#ifndef CLEANROOM_FIX_96K_MS_QUANT
+#define CLEANROOM_FIX_96K_MS_QUANT 0
+#endif
+
 /* Bitstream writer matching L2HC 64-bit word format (big-endian WordsToBytes) */
 typedef struct {
     uint64_t words[512];
@@ -2038,6 +2045,17 @@ int AudioL2hcEncApply(void *encoder, L2hcEncIo *io) {
         }
 
         /* Forward M/S transform (matches MdctMS_001330b8.c) */
+#if CLEANROOM_FIX_96K_MS_QUANT
+        static float ms_spec[2][L2HC_MAX_FRAME_SAMPLES];
+        if (N == 960) {
+            for (int k = 0; k < N; k++) {
+                float l = st->mdct_buf[0][k];
+                float r = st->mdct_buf[1][k];
+                ms_spec[0][k] = (l + r) * 0.5f;
+                ms_spec[1][k] = (l - r) * 0.5f;
+            }
+        } else
+#endif
         for (int k = 0; k < N; k++) {
             float l = st->mdct_buf[0][k];
             float r = st->mdct_buf[1][k];
@@ -2049,7 +2067,11 @@ int AudioL2hcEncApply(void *encoder, L2hcEncIo *io) {
         int16_t sf_ms[2][L2HC_NUM_BANDS];
         int cost_ms = 0;
         for (int ch = 0; ch < 2; ch++) {
+#if CLEANROOM_FIX_96K_MS_QUANT
+            const float *spec = (N == 960) ? ms_spec[ch] : st->mdct_buf[ch];
+#else
             const float *spec = st->mdct_buf[ch];
+#endif
             for (int b = 0; b < L2HC_NUM_BANDS; b++) {
                 int start = tbl[b];
                 int end = tbl[b + 1];
@@ -2081,6 +2103,7 @@ int AudioL2hcEncApply(void *encoder, L2hcEncIo *io) {
             memcpy(st->scale_factors, sf_ms, sizeof(sf_ms));
         } else {
             st->ms_flag = 0;
+#if !CLEANROOM_FIX_96K_MS_QUANT
             /* Inverse M/S back to Left and Right (matches MdctInvMS_00133198.c) */
             for (int k = 0; k < N; k++) {
                 float m = st->mdct_buf[0][k];
@@ -2088,6 +2111,7 @@ int AudioL2hcEncApply(void *encoder, L2hcEncIo *io) {
                 st->mdct_buf[0][k] = m + s;
                 st->mdct_buf[1][k] = m - s;
             }
+#endif
         }
 
         /* Update diff_sf_flag for final scale factors */
