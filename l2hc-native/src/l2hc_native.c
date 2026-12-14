@@ -340,6 +340,14 @@ static const int16_t HUAWEI_SF_96K[2][32] = {
 #define CLEANROOM_FIX_96K_MS_QUANT 0
 #endif
 
+/* 96k: joint (ch0 scale, ch1 scale, frac) search with Huawei 1500-bit target. */
+#ifndef CLEANROOM_FIX_96K_JOINT
+#define CLEANROOM_FIX_96K_JOINT 0
+#endif
+#ifndef CLEANROOM_FIX_96K_TARGETBITS
+#define CLEANROOM_FIX_96K_TARGETBITS 1500
+#endif
+
 /* Bitstream writer matching L2HC 64-bit word format (big-endian WordsToBytes) */
 typedef struct {
     uint64_t words[512];
@@ -567,6 +575,9 @@ int AudioL2hcEncSetParam(void *encoder, const L2hcEncParam *param) {
 
     st->target_frame_bytes = (st->bitrate_kbps * frame_ms) / 8;
     st->target_frame_bits = st->target_frame_bytes * 8;
+#if CLEANROOM_FIX_96K_JOINT
+    if (st->frame_samples == 960) st->target_frame_bits = CLEANROOM_FIX_96K_TARGETBITS;
+#endif
 
     if (st->frame_samples >= 960) {
         st->window = MDCT_HRA_WINDOW_960_10MS;
@@ -1365,9 +1376,57 @@ static void huawei_scale_search(L2hcEncoderState *st) {
     set_bdqs_scale(st, 0, best0); quantize_spectrum(st, 0);
     if (st->channels == 2) { set_bdqs_scale(st, 1, best1); quantize_spectrum(st, 1); }
 }
+
+#if CLEANROOM_FIX_96K_JOINT
+/* Huawei gain-loop shape: per-channel scale plus frac-driven high-to-low demotion.
+ * Search (scale0, scale1, frac) for the packing that most fills the spectral
+ * budget without exceeding it. */
+static void joint_scale_frac_search(L2hcEncoderState *st) {
+    int best0 = 8, best1 = 8, bestf = 0, best_bits = -1;
+    int lo = 4, hi = 16;
+    for (int a = lo; a <= hi; a++) {
+        for (int b = (st->channels == 2 ? lo : a); b <= hi; b++) {
+            for (int fg = 0; fg < 8; fg++) {
+                st->ch_scale[0] = a;
+                st->ch_scale[1] = (st->channels == 2) ? b : a;
+                st->frac_gain = fg;
+                set_bdqs_scale(st, 0, a);
+                quantize_spectrum(st, 0);
+                if (st->channels == 2) {
+                    set_bdqs_scale(st, 1, b);
+                    quantize_spectrum(st, 1);
+                }
+                int bits = count_frame_exact_bits(st);
+                if (bits <= st->target_frame_bits && bits > best_bits) {
+                    best_bits = bits;
+                    best0 = a;
+                    best1 = b;
+                    bestf = fg;
+                }
+            }
+        }
+    }
+    st->ch_scale[0] = best0;
+    st->ch_scale[1] = best1;
+    st->frac_gain = bestf;
+    st->global_gain = -8;   /* Huawei gain field is constant 0x10 (ms=1, gain=-8) */
+    set_bdqs_scale(st, 0, best0); quantize_spectrum(st, 0);
+    if (st->channels == 2) { set_bdqs_scale(st, 1, best1); quantize_spectrum(st, 1); }
+#if CLEANROOM_TRACE_96K_JOINT
+    fprintf(stderr, "JOINT sc=%d,%d fg=%d bits=%d target=%d\n",
+            best0, best1, bestf, best_bits, st->target_frame_bits);
+#endif
+}
+#endif
 #endif
 
 static void optimize_and_quantize(L2hcEncoderState *st) {
+#if CLEANROOM_FIX_96K_JOINT
+    if (st->frame_samples == 960) {
+        joint_scale_frac_search(st);
+        return;
+    }
+#endif
 #if CLEANROOM_FIX_96K_SCALESEARCH
     if (st->frame_samples == 960) {
         huawei_scale_search(st);
