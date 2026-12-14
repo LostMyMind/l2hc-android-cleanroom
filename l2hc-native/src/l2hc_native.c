@@ -92,6 +92,14 @@
 #define CLEANROOM_FIX_96K_SELTABLE 0
 #endif
 
+/* Exact Huawei scale-factor pipeline (default 0):
+ *   1) per-channel band-table selection by min cost = sum(width * max(sf,0))
+ *   2) SF[b] = ceil(log2(peak)), peak = max(abs(raw_spec)) in band, raw = mdct_buf*0.5
+ * Matches GetScaleFactor (0x1d128, frintp=ceil) and per-channel UpdateBandIdAndSF. */
+#ifndef CLEANROOM_FIX_96K_HWSF
+#define CLEANROOM_FIX_96K_HWSF 0
+#endif
+
 /* General sign validity: write sign for BD>=1 bands with q!=0. */
 #ifndef CLEANROOM_FIX_96K_SIGCALC
 #define CLEANROOM_FIX_96K_SIGCALC 0
@@ -511,7 +519,7 @@ typedef struct {
 #if CLEANROOM_FIX_96K_SCALESEARCH
     int ch_scale[L2HC_MAX_CHANNELS];  /* per-channel psy scale (Huawei) */
 #endif
-#if CLEANROOM_FIX_96K_CHTABLE
+#if CLEANROOM_FIX_96K_CHTABLE || CLEANROOM_FIX_96K_HWSF
     int ch_table[L2HC_MAX_CHANNELS];  /* per-channel band table index */
 #endif
     int ms_flag;
@@ -700,6 +708,33 @@ static void select_band_table_and_compute_sf(L2hcEncoderState *st) {
         }
     }
 #endif
+#if CLEANROOM_FIX_96K_HWSF
+    if (N == 960) {
+        /* Per-channel table selection with Huawei exact SF=ceil(log2(peak)). */
+        for (int ch = 0; ch < st->channels; ch++) {
+            const float *sp = st->mdct_buf[ch];
+            float best_c = 1e30f; int best_ct = 4;
+            for (int t = 0; t < 8; t++) {
+                const int16_t *tt = &band_tables[t * 33];
+                if (tt[0] != 0 || tt[32] != N) continue;
+                float c = 0.0f;
+                for (int b = 0; b < 32; b++) {
+                    float pk = 1e-10f;
+                    for (int k = tt[b]; k < tt[b + 1] && k < N; k++) {
+                        float a = fabsf(sp[k]) * 0.5f;
+                        if (a > pk) pk = a;
+                    }
+                    int sf = (int)ceilf(logf(pk) * 1.4426950408889634f);
+                    if (sf < -8) sf = -8; if (sf > 23) sf = 23;
+                    c += (float)((tt[b + 1] - tt[b]) * (sf > 0 ? sf : 0));
+                }
+                if (c < best_c) { best_c = c; best_ct = t; }
+            }
+            st->ch_table[ch] = best_ct;
+        }
+        st->band_table_idx = st->ch_table[0];
+    }
+#endif
     st->band_table_idx = best_t;
     const int16_t *tbl = &band_tables[best_t * 33];
     for (int ch = 0; ch < st->channels; ch++) {
@@ -717,6 +752,17 @@ static void select_band_table_and_compute_sf(L2hcEncoderState *st) {
                 - ((N == 960 && b >= 8) ? 1.0f : 0.0f)
 #endif
             );
+#if CLEANROOM_FIX_96K_HWSF
+            if (N == 960) {
+                const int16_t *ct = &band_tables[st->ch_table[ch] * 33];
+                float pk = 1e-10f;
+                for (int k = ct[b]; k < ct[b + 1] && k < N; k++) {
+                    float a = fabsf(spec[k]) * 0.5f;
+                    if (a > pk) pk = a;
+                }
+                sf = (int)ceilf(logf(pk) * 1.4426950408889634f);
+            }
+#endif
 #if CLEANROOM_FIX_96K_SFCALC
             if (N == 960) {
 #if CLEANROOM_FIX_96K_CHTABLE
