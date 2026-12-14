@@ -1734,6 +1734,15 @@ static const int16_t *get_ch_band_table(const L2hcEncoderState *st, int ch);
 #ifndef CLEANROOM_FIX_96K_INJECT_SF_SIG1
 #define CLEANROOM_FIX_96K_INJECT_SF_SIG1 0
 #endif
+#ifndef CLEANROOM_FIX_96K_TIDX_FORCE
+#define CLEANROOM_FIX_96K_TIDX_FORCE 0
+#endif
+#ifndef CLEANROOM_FIX_96K_TIDX_FORCE_0
+#define CLEANROOM_FIX_96K_TIDX_FORCE_0 -1
+#endif
+#ifndef CLEANROOM_FIX_96K_TIDX_FORCE_1
+#define CLEANROOM_FIX_96K_TIDX_FORCE_1 -1
+#endif
 #if CLEANROOM_FIX_96K_INJECT_SMOOTH
 extern const float HW_SMOOTH_CH1[960];
 #endif
@@ -1951,13 +1960,22 @@ static void pack_frame(L2hcEncoderState *st, L2hcBitWriter *w) {
 #endif
 #if CLEANROOM_FIX_96K_TIDX_FORCE
             {
+                int forced = -1;
                 char ev[16];
                 snprintf(ev, sizeof(ev), "TIDX_%d", ch);
                 const char *v = getenv(ev);
                 if (v && strlen(v) == 3) {
-                    st->t4_idx[ch] = v[0] - '0';
-                    st->t2_idx[ch] = v[1] - '0';
-                    st->t1_idx[ch] = v[2] - '0';
+                    forced = (v[0] - '0') * 100 + (v[1] - '0') * 10 + (v[2] - '0');
+                } else {
+#if CLEANROOM_FIX_96K_TIDX_FORCE_0 >= 0 || CLEANROOM_FIX_96K_TIDX_FORCE_1 >= 0
+                    forced = (ch == 0) ? CLEANROOM_FIX_96K_TIDX_FORCE_0
+                                       : CLEANROOM_FIX_96K_TIDX_FORCE_1;
+#endif
+                }
+                if (forced >= 0) {
+                    st->t4_idx[ch] = forced / 100;
+                    st->t2_idx[ch] = (forced / 10) % 10;
+                    st->t1_idx[ch] = forced % 10;
                 }
             }
 #endif
