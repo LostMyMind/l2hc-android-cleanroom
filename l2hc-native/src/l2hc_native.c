@@ -13,6 +13,10 @@
 #include <string.h>
 #include <math.h>
 
+#if CLEANROOM_FIX_96K_INCLUDE_SIG1_SMOOTH
+#include "hw_smooth_ch1.h"
+#endif
+
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
 #endif
@@ -1730,6 +1734,9 @@ static const int16_t *get_ch_band_table(const L2hcEncoderState *st, int ch);
 #endif
 #ifndef CLEANROOM_FIX_96K_INJECT_SMOOTH
 #define CLEANROOM_FIX_96K_INJECT_SMOOTH 0
+#endif
+#ifndef CLEANROOM_FIX_96K_INCLUDE_SIG1_SMOOTH
+#define CLEANROOM_FIX_96K_INCLUDE_SIG1_SMOOTH 0
 #endif
 #ifndef CLEANROOM_FIX_96K_INJECT_SF_SIG1
 #define CLEANROOM_FIX_96K_INJECT_SF_SIG1 0
