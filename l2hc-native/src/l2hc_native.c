@@ -104,6 +104,13 @@
 #ifndef CLEANROOM_FIX_96K_SCALE_FORCE
 #define CLEANROOM_FIX_96K_SCALE_FORCE 0
 #endif
+
+/* Research: Huawei writes BD+QS (post-demotion) as the packed scale factor,
+ * while GetScaleFactor output remains the quantizer/psy SF. Default 0 keeps
+ * the historical behaviour; 96k only. */
+#ifndef CLEANROOM_FIX_96K_PACK_SF_BDQS
+#define CLEANROOM_FIX_96K_PACK_SF_BDQS 0
+#endif
 #ifndef CLEANROOM_FIX_96K_SCALE_FORCE_CH0
 #define CLEANROOM_FIX_96K_SCALE_FORCE_CH0 8
 #endif
@@ -1171,6 +1178,17 @@ static const int16_t *get_ch_band_table(const L2hcEncoderState *st, int ch) {
     return get_active_band_table(st);
 }
 
+#if CLEANROOM_FIX_96K_PACK_SF_BDQS
+static int pack_sf_value(const L2hcEncoderState *st, int ch, int b) {
+    if (st->frame_samples == 960)
+        return st->bit_depths[ch][b] + st->quant_scale[ch][b];
+    return st->scale_factors[ch][b];
+}
+#define L2HC_PACK_SF(st, ch, b) pack_sf_value((st), (ch), (b))
+#else
+#define L2HC_PACK_SF(st, ch, b) ((st)->scale_factors[(ch)][(b)])
+#endif
+
 static int select_1tup_table(const L2hcEncoderState *st, int ch) {
 #if CLEANROOM_FIX_96K_TBLSELECT
     if (st->frame_samples == 960) {
@@ -1904,9 +1922,9 @@ static void pack_frame(L2hcEncoderState *st, L2hcBitWriter *w) {
         }
 #endif
         if (st->diff_sf_flag) {
-            bw_write(w, (uint64_t)(st->scale_factors[ch][0] + 8), 5);
+            bw_write(w, (uint64_t)(L2HC_PACK_SF(st, ch, 0) + 8), 5);
             for (int b = 1; b < L2HC_NUM_BANDS; b++) {
-                int delta = st->scale_factors[ch][b] - st->scale_factors[ch][b - 1];
+                int delta = L2HC_PACK_SF(st, ch, b) - L2HC_PACK_SF(st, ch, b - 1);
                 int abs_d = abs(delta);
                 if (abs_d > 6) abs_d = 6;
                 int code = HUF_ENC_DIFF_SF[abs_d * 3 + 1];
@@ -1918,7 +1936,7 @@ static void pack_frame(L2hcEncoderState *st, L2hcBitWriter *w) {
             }
         } else {
             for (int b = 0; b < L2HC_NUM_BANDS; b++) {
-                int sf = st->scale_factors[ch][b] + 8;
+                int sf = L2HC_PACK_SF(st, ch, b) + 8;
                 if (sf < 0) sf = 0;
                 if (sf > 31) sf = 31;
                 bw_write(w, (uint64_t)sf, 5);
