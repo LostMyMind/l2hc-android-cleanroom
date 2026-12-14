@@ -151,6 +151,18 @@
 #define CLEANROOM_FIX_96K_SCALESEARCH 0
 #endif
 
+/* Research: drive gain/frac search with the real packer bit count instead of
+ * count_frame_exact_bits(). Default off so the baseline so stays unchanged. */
+#ifndef CLEANROOM_FIX_96K_JOINT_REALBITS
+#define CLEANROOM_FIX_96K_JOINT_REALBITS 0
+#endif
+#ifndef CLEANROOM_FIX_96K_SEARCHBITS
+#define CLEANROOM_FIX_96K_SEARCHBITS 1600
+#endif
+#ifndef CLEANROOM_FIX_96K_RES_BUDGET_CH0_FORCE
+#define CLEANROOM_FIX_96K_RES_BUDGET_CH0_FORCE -1
+#endif
+
 /* Dynamic ch1 control: gain from per-channel scale search. */
 #ifndef CLEANROOM_FIX_96K_CTRL2DYN
 #define CLEANROOM_FIX_96K_CTRL2DYN 0
@@ -620,7 +632,7 @@ int AudioL2hcEncSetParam(void *encoder, const L2hcEncParam *param) {
 
     st->target_frame_bytes = (st->bitrate_kbps * frame_ms) / 8;
     st->target_frame_bits = st->target_frame_bytes * 8;
-#if CLEANROOM_FIX_96K_JOINT
+#if CLEANROOM_FIX_96K_JOINT && !CLEANROOM_FIX_96K_JOINT_REALBITS
     if (st->frame_samples == 960) st->target_frame_bits = CLEANROOM_FIX_96K_TARGETBITS;
 #endif
 
@@ -781,7 +793,9 @@ static void select_band_table_and_compute_sf(L2hcEncoderState *st) {
 #endif
     }
 #endif
+#if !CLEANROOM_FIX_96K_HWSF
     st->band_table_idx = best_t;
+#endif
 #if CLEANROOM_FIX_96K_BANDTAB_FORCE >= 0 && CLEANROOM_FIX_96K_HWSF
     if (N == 960) st->band_table_idx = CLEANROOM_FIX_96K_BANDTAB_FORCE;
 #endif
@@ -1523,6 +1537,15 @@ static void huawei_scale_search(L2hcEncoderState *st) {
 
 #if CLEANROOM_FIX_96K_JOINT
 /* Per-channel Huawei gain loop: binary-search psy scale, then frac refinement. */
+static int joint_bits_goal(L2hcEncoderState *st) {
+#if CLEANROOM_FIX_96K_JOINT_REALBITS
+    (void)st;
+    return CLEANROOM_FIX_96K_SEARCHBITS;
+#else
+    return st->target_frame_bits;
+#endif
+}
+
 static int joint_rough_bits(L2hcEncoderState *st, int ch, int gain, int frac) {
     const int16_t *tbl = get_active_band_table(st);
     int16_t widths[L2HC_NUM_BANDS], bds[L2HC_NUM_BANDS];
@@ -1543,6 +1566,30 @@ static int joint_rough_bits(L2hcEncoderState *st, int ch, int gain, int frac) {
     return count_bits_rough(bds, L2HC_NUM_BANDS, widths);
 }
 
+#if CLEANROOM_FIX_96K_JOINT_REALBITS
+int l2hc_pack_no_pad = 0;
+int g_joint_frac0 = 0;
+int g_pack_budget_ch0 =
+#if CLEANROOM_FIX_96K_RES_BUDGET_CH0_FORCE > 0
+    CLEANROOM_FIX_96K_RES_BUDGET_CH0_FORCE;
+#else
+    13;
+#endif
+int g_pack_ch_start[2] = {0, 0};
+int g_pack_ch_end[2] = {0, 0};
+static void pack_frame(L2hcEncoderState *st, L2hcBitWriter *w);
+
+static int joint_exact_bits(L2hcEncoderState *st, int ch) {
+    L2hcBitWriter bw;
+    bw_init(&bw);
+    l2hc_pack_no_pad = 1;
+    pack_frame(st, &bw);
+    l2hc_pack_no_pad = 0;
+    int bits = g_pack_ch_end[ch] - g_pack_ch_start[ch];
+    if (bits <= 0) bits = bw.total_bits - g_pack_ch_start[ch];
+    return bits;
+}
+#else
 static int joint_exact_bits(L2hcEncoderState *st, int ch) {
     int other = 1 - ch;
     int32_t save_q[L2HC_MAX_FRAME_SAMPLES];
@@ -1556,6 +1603,7 @@ static int joint_exact_bits(L2hcEncoderState *st, int ch) {
     memcpy(st->q_sign[other], save_s, sizeof(save_s));
     return bits;
 }
+#endif
 
 static void joint_scale_frac_search(L2hcEncoderState *st) {
     int fracs[L2HC_MAX_CHANNELS] = {0};
@@ -1564,7 +1612,7 @@ static void joint_scale_frac_search(L2hcEncoderState *st) {
         while (step > 1) {
             step >>= 1;
             int bits = joint_rough_bits(st, ch, gain, frac);
-            if (bits > st->target_frame_bits) {
+            if (bits > joint_bits_goal(st)) {
                 gain += step; if (gain > 23) gain = 23;
             } else {
                 gain -= step; if (gain < -8) gain = -8;
@@ -1576,16 +1624,34 @@ static void joint_scale_frac_search(L2hcEncoderState *st) {
             set_bdqs_scale(st, ch, gain);
             quantize_spectrum(st, ch);
             int bits = joint_exact_bits(st, ch);
-            if (bits <= st->target_frame_bits || gain >= 23) break;
+            if (bits <= joint_bits_goal(st) || gain >= 23) break;
             frac++;
             if (frac == 8) { frac = 0; gain++; }
             if (gain > 23) { gain = 23; frac = 7; break; }
         }
+#if CLEANROOM_FIX_96K_JOINT_REALBITS
+        /* Prefer the finest quantizer (smallest gain) that still fits the bit
+         * budget, using frac demotion. Huawei's loop behaves this way. */
+        while (gain > -8) {
+            int g2 = gain - 1, f2 = 0, ok = 0;
+            for (; f2 < 8; f2++) {
+                st->ch_scale[ch] = g2; st->frac_gain = f2;
+                set_bdqs_scale(st, ch, g2);
+                quantize_spectrum(st, ch);
+                if (joint_exact_bits(st, ch) <= joint_bits_goal(st)) { ok = 1; break; }
+            }
+            if (!ok) break;
+            gain = g2; frac = f2;
+        }
+        st->ch_scale[ch] = gain; st->frac_gain = frac;
+        set_bdqs_scale(st, ch, gain);
+        quantize_spectrum(st, ch);
+#endif
         st->ch_scale[ch] = gain;
         fracs[ch] = frac;
 #if CLEANROOM_TRACE_96K_JOINT
         fprintf(stderr, "JOINT ch%d gain=%d frac=%d bits=%d\n", ch, gain, frac, joint_exact_bits(st, ch));
-        for (int g = 10; g <= 14; g++) {
+        for (int g = 7; g <= 14; g++) {
             for (int f = 0; f < 8; f++) {
                 st->ch_scale[ch] = g; st->frac_gain = f;
                 set_bdqs_scale(st, ch, g);
@@ -1599,10 +1665,22 @@ static void joint_scale_frac_search(L2hcEncoderState *st) {
 #endif
     }
     st->global_gain = -8;   /* Huawei gain field constant 0x10 (ms=1, gain=-8) */
+    st->ms_flag = 1;
     for (int ch = 0; ch < st->channels; ch++) {
         st->frac_gain = fracs[ch];
         quantize_spectrum(st, ch);
     }
+    st->frac_gain = fracs[0];  /* CTRL header carries ch0 frac */
+#if CLEANROOM_FIX_96K_JOINT_REALBITS
+    g_joint_frac0 = fracs[0];
+#if CLEANROOM_FIX_96K_RES_BUDGET_CH0_FORCE > 0
+    g_pack_budget_ch0 = CLEANROOM_FIX_96K_RES_BUDGET_CH0_FORCE;
+#else
+    g_pack_budget_ch0 = 32 - 4 * fracs[0];
+    if (g_pack_budget_ch0 < 8) g_pack_budget_ch0 = 8;
+    if (g_pack_budget_ch0 > 32) g_pack_budget_ch0 = 32;
+#endif
+#endif
 }
 #endif
 #endif
@@ -1803,7 +1881,16 @@ static void pack_mdct_res_ch(L2hcEncoderState *st, L2hcBitWriter *w, int only_ch
             }
     const int16_t *chtbl = get_ch_band_table(st, only_ch);
     int start_bit = w->total_bits;
+#if CLEANROOM_FIX_96K_JOINT_REALBITS
+    int budget;
+    if (only_ch == 0) {
+        budget = g_pack_budget_ch0;
+    } else {
+        budget = CLEANROOM_FIX_96K_RES_BUDGET_CH1;
+    }
+#else
     int budget = (only_ch == 0) ? CLEANROOM_FIX_96K_RES_BUDGET_CH0 : CLEANROOM_FIX_96K_RES_BUDGET_CH1;
+#endif
     for (int r = 0; r < total; r++) {
         if (w->total_bits - start_bit >= budget) break;
         if (w->total_bits >= st->target_frame_bits) break;
@@ -1901,7 +1988,11 @@ static void pack_frame(L2hcEncoderState *st, L2hcBitWriter *w) {
 #if CLEANROOM_FIX_96K_CTRL
     if (st->frame_samples == 960) {
         /* Huawei: fold ms_flag into bit4 of the 5-bit gain field */
+#if CLEANROOM_FIX_96K_JOINT_REALBITS
+        bw_write(w, 0x10, 5);  /* Huawei CTRL is always ms=1, gain=-8 */
+#else
         bw_write(w, (uint64_t)((st->ms_flag << 4) | ((st->global_gain + 8) & 0xf)), 5);
+#endif
     } else
 #endif
     {
@@ -1910,12 +2001,20 @@ static void pack_frame(L2hcEncoderState *st, L2hcBitWriter *w) {
     }
     bw_write(w, (uint64_t)(st->global_gain + 8), 5); /* global_gain (5 bits) */
     }
+#if CLEANROOM_FIX_96K_JOINT_REALBITS
+    bw_write(w, (uint64_t)g_joint_frac0, 3); /* CTRL frac from ch0 */
+#else
     bw_write(w, (uint64_t)st->frac_gain, 3); /* frac_gain (3 bits: 0x109a) */
+#endif
     bw_write(w, (uint64_t)st->band_table_idx, 3); /* band_table_idx (3 bits: 0x1016) */
     bw_write(w, st->diff_sf_flag, 1); /* diff_sf_flag */
 
     /* 3. Scale Factors */
     for (int ch = 0; ch < st->channels; ch++) {
+#if CLEANROOM_FIX_96K_JOINT_REALBITS
+        if (ch > 0) g_pack_ch_end[ch - 1] = w->total_bits;
+        g_pack_ch_start[ch] = w->total_bits;
+#endif
 #if CLEANROOM_FIX_96K_CTRL2
         if (ch == 1) {
             bw_write(w, 0x14, 5);         /* ch1 gain field (hex 0x14) */
@@ -2308,6 +2407,9 @@ static void pack_frame(L2hcEncoderState *st, L2hcBitWriter *w) {
             }
         }
     }
+#if CLEANROOM_FIX_96K_JOINT_REALBITS
+    g_pack_ch_end[st->channels - 1] = w->total_bits;
+#endif
 
 #endif
 
@@ -2393,6 +2495,9 @@ static void pack_frame(L2hcEncoderState *st, L2hcBitWriter *w) {
         }
 #endif /* !CLEANROOM_FIX_96K_RES_INTER */
 
+#if CLEANROOM_FIX_96K_JOINT_REALBITS
+        if (!l2hc_pack_no_pad) {
+#endif
         int remaining_bits = st->target_frame_bits - w->total_bits;
         while (remaining_bits >= 64) {
             bw_write(w, 0ULL, 64);
@@ -2401,6 +2506,9 @@ static void pack_frame(L2hcEncoderState *st, L2hcBitWriter *w) {
         if (remaining_bits > 0) {
             bw_write(w, 0ULL, remaining_bits);
         }
+#if CLEANROOM_FIX_96K_JOINT_REALBITS
+        }
+#endif
     }
 }
 
