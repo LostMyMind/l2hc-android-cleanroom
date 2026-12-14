@@ -546,6 +546,7 @@ typedef struct {
 #endif
 #if CLEANROOM_FIX_96K_CHTABLE || CLEANROOM_FIX_96K_HWSF
     int ch_table[L2HC_MAX_CHANNELS];  /* per-channel band table index */
+    int ch_frac[L2HC_MAX_CHANNELS];   /* per-channel frac for CTRL2 */
 #endif
     int ms_flag;
     int global_gain;
@@ -937,6 +938,9 @@ static int count_frame_bits_frac(L2hcEncoderState *st, int gain, int fg) {
 
 static void quantize_spectrum(L2hcEncoderState *st, int ch) {
     const int N = st->frame_samples;
+#if CLEANROOM_FIX_96K_HWSF
+    st->ch_frac[ch] = st->frac_gain;
+#endif
     const float *spec = st->mdct_buf[ch];
     int32_t *q = st->q_mdct[ch];
     int16_t *sign = st->q_sign[ch];
@@ -1717,9 +1721,9 @@ static void pack_frame(L2hcEncoderState *st, L2hcBitWriter *w) {
         if (ch == 1 && st->frame_samples == 960) {
             int gf = 0x10 | (st->ch_scale[1] - 8);
             bw_write(w, gf & 0x1f, 5);
-            bw_write(w, 1, 3);            /* frac */
-            bw_write(w, 3, 3);            /* table: TODO dynamic */
-            bw_write(w, 1, 1);            /* diff_sf */
+            bw_write(w, (uint64_t)st->ch_frac[1], 3);       /* frac */
+            bw_write(w, (uint64_t)st->ch_table[1], 3);      /* table */
+            bw_write(w, st->diff_sf_flag, 1);               /* diff_sf */
         }
 #endif
         if (st->diff_sf_flag) {
@@ -1778,6 +1782,9 @@ static void pack_frame(L2hcEncoderState *st, L2hcBitWriter *w) {
 #endif
 #if CLEANROOM_FIX_96K_INTERLEAVE
         if (st->frame_samples == 960) {
+#if CLEANROOM_FIX_96K_HWSF
+        const int16_t *tbl = get_ch_band_table(st, ch);  /* per-channel band edges */
+#endif
         const int32_t *q = st->q_mdct[ch];
 
         /* 5a. Pack1TupThree - PASS 1: MSB Huffman symbols across all bd>=3 bands */
