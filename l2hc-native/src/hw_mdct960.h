@@ -142,8 +142,25 @@ static const double K_D = 1.5388417685876268;   /* 0xfd38 */
 static const double K_E = 0.36327126400268045;  /* 0xfdf0 */
 static const double K_R3 = 0.8660254037844386;  /* 0xfd58 */
 static const short K_IDX[5] = { 5, 7, 9, 1, 3 };
+/* FFTproc twiddle constants (Huawei libl2hcV2 @0xff20 K_SC / @0xff38 K_SS).
+ * Three of the six textbook cos/sin doubles differ from Huawei by 1 ULP:
+ *   K_SC[2] 0x3fefff4c54f76e1c (textbook ...e21)
+ *   K_SS[1] 0xbfaacbc748efc90d (textbook ...c921)
+ *   K_SS[2] 0xbf8aceb7c72ca0a8 (textbook ...c58c4)
+ * hw_transf's recursive bre/bim multiplies these every butterfly; the 1-ULP
+ * seed propagated to ~104 MDCT bins and caused the final t1 960k F15 diff=6.
+ * Using Huawei's exact bit patterns makes the whole FFT chain bit-exact.
+ * Default 0 keeps the historical clean transcription. */
+#ifndef L2HC_HW960_TWIDDLE_HW_BITS
+#define L2HC_HW960_TWIDDLE_HW_BITS 0
+#endif
+#if L2HC_HW960_TWIDDLE_HW_BITS
+static const double K_SC[3] = { 0.98768834059513777, 0.99862953475457383, 0.999914327574007 };
+static const double K_SS[3] = { -0.15643446504023087, -0.052335956242943828, -0.01308959557134444 };
+#else
 static const double K_SC[3] = { 0.9876883405951378, 0.9986295347545738, 0.9999143275740075 };
 static const double K_SS[3] = { -0.15643446504023087, -0.052335956242943966, -0.013089595571312513 };
+#endif
 
 static void hw_pretwiddle(float *z, const float *x, const float *tw)
 {
