@@ -241,6 +241,17 @@
 #ifndef CLEANROOM_FIX_96K_ROUGH_FINALSTEP
 #define CLEANROOM_FIX_96K_ROUGH_FINALSTEP 0
 #endif
+/* Huawei gain binary search makes SIX decisions with step 32/16/8/4/2/1 and
+ * adjusts gain by (step>>1); the loop continues while (step>>1)!=0 || frac!=0.
+ * A step==1 under-budget result does NOT by itself start frac demotion: the
+ * subsequent ROUGH_FINALSTEP confirm (bfinal<=goal) is the single correct
+ * demotion trigger. The legacy `if(step==1) enter_frac_demotion=1` double-fires
+ * on dense music (e.g. F20 ch1: Huawei frac=2, clean=5), producing disaster
+ * frames. Remove that extra trigger; keep ROUGH_FINALSTEP. Default 0 keeps the
+ * baseline unchanged; 96k-only. */
+#ifndef CLEANROOM_FIX_96K_NO_STEP1_DEMOTION
+#define CLEANROOM_FIX_96K_NO_STEP1_DEMOTION 0
+#endif
 #ifndef CLEANROOM_FIX_96K_SFRET_PERCH
 /* Huawei reservoir SFRET/diff_sf is decided independently per channel;
  * the legacy global st->diff_sf_flag (set to 0 if ANY channel has a delta>6)
@@ -287,6 +298,15 @@
 #endif
 #ifndef CLEANROOM_FIX_96K_RES_BUDGET_MIN
 #define CLEANROOM_FIX_96K_RES_BUDGET_MIN 0
+#endif
+/* Huawei exact budget may legitimately be 0 (1596 - exact == 0), in which case
+ * PackSignBit emits NO residual bit at all and the next field starts at the
+ * control bit (caller 0x21830). The legacy `<1 => 1` clamp forced one has+sign
+ * pair (2 bits) on dense frames whose exact equals the target, shifting every
+ * downstream field and producing the "scraping" disaster frames (t1 F19,
+ * t2 F19). Default 0 keeps the baseline / default SO unchanged; 96k-only. */
+#ifndef CLEANROOM_FIX_96K_RES_BUDGET_ZERO
+#define CLEANROOM_FIX_96K_RES_BUDGET_ZERO 0
 #endif
 #ifndef CLEANROOM_FIX_96K_RES_NO_SIGN
 #define CLEANROOM_FIX_96K_RES_NO_SIGN 0
@@ -2189,7 +2209,9 @@ static void joint_scale_frac_search(L2hcEncoderState *st) {
                     gain += step; if (gain > 23) gain = 23;
                 } else {
                     gain -= step; if (gain < -8) gain = -8;
+#if !CLEANROOM_FIX_96K_NO_STEP1_DEMOTION
                     if (step == 1) enter_frac_demotion = 1;
+#endif
                 }
             }
 #if CLEANROOM_FIX_96K_ROUGH_FINALSTEP
@@ -2302,7 +2324,12 @@ static void joint_scale_frac_search(L2hcEncoderState *st) {
             1597;
 #endif
         g_pack_budget_ch0 -= eb0;
+#if CLEANROOM_FIX_96K_RES_BUDGET_ZERO
+        if (st->frame_samples == 960 && g_pack_budget_ch0 < 1) g_pack_budget_ch0 = 0;
+        else if (g_pack_budget_ch0 < 1) g_pack_budget_ch0 = 1;
+#else
         if (g_pack_budget_ch0 < 1) g_pack_budget_ch0 = 1;
+#endif
         if (g_pack_budget_ch0 > budget_max) g_pack_budget_ch0 = budget_max;
 #if CLEANROOM_TRACE_RES
         fprintf(stderr, "BUDGETAUTO eb0=%d budget=%d\n", eb0, g_pack_budget_ch0);
