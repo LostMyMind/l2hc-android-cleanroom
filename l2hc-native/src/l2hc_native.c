@@ -662,6 +662,17 @@ static const int16_t HUAWEI_SF_96K[2][32] = {
 #ifndef CLEANROOM_FIX_96K_TARGETBITS
 #define CLEANROOM_FIX_96K_TARGETBITS 1500
 #endif
+/* Multi-bitrate support (96k). Huawei scales the per-channel rough/exact bit
+ * goal with bitrate: goal = target_frame_bits/2 - 4, where target_frame_bits
+ * = bitrate_kbps * frame_ms (320k->1596, 640k->3196, 960k->4796; confirmed by
+ * DecHook on all three tiers). The baseline hard-codes 1596 (320k) plus
+ * TARGETBITS=1500, so 640k/960k fail completely. When enabled, derive the
+ * goal and residual budgets from the actual bitrate. Default 0 keeps the
+ * 320k-tuned baseline / default SO unchanged; 96k-only. */
+#ifndef CLEANROOM_FIX_96K_MULTIRATE
+#define CLEANROOM_FIX_96K_MULTIRATE 0
+#endif
+#define L2HC96_RATE_GOAL(st) ((st)->target_frame_bits / 2 - 4)
 
 /* Bitstream writer matching L2HC 64-bit word format (big-endian WordsToBytes) */
 typedef struct {
@@ -975,7 +986,11 @@ int AudioL2hcEncSetParam(void *encoder, const L2hcEncParam *param) {
     st->target_frame_bytes = (st->bitrate_kbps * frame_ms) / 8;
     st->target_frame_bits = st->target_frame_bytes * 8;
 #if CLEANROOM_FIX_96K_JOINT && !CLEANROOM_FIX_96K_JOINT_REALBITS
+#if CLEANROOM_FIX_96K_MULTIRATE
+    if (st->frame_samples == 960) st->target_frame_bits = st->bitrate_kbps * frame_ms;
+#else
     if (st->frame_samples == 960) st->target_frame_bits = CLEANROOM_FIX_96K_TARGETBITS;
+#endif
 #endif
 
     if (st->frame_samples >= 960) {
@@ -2192,7 +2207,11 @@ static int joint_exact_decision(L2hcEncoderState *st, int ch) {
 static int joint_exact_goal(L2hcEncoderState *st, int ch) {
 #if CLEANROOM_FIX_96K_EXACT_HW
     if (st->frame_samples == 960)
+#if CLEANROOM_FIX_96K_MULTIRATE
+        return L2HC96_RATE_GOAL(st) + (ch == 1 ? 1 : 0);
+#else
         return CLEANROOM_FIX_96K_EXACT_HW_TARGET + (ch == 1 ? 1 : 0);
+#endif
 #else
     (void)ch;
 #endif
@@ -2329,7 +2348,11 @@ static void joint_scale_frac_search(L2hcEncoderState *st) {
          * control field at 0x21830; legacy writes x2+1 residual bits. */
         g_pack_budget_ch0 =
 #if CLEANROOM_FIX_96K_EXACT_HW
+#if CLEANROOM_FIX_96K_MULTIRATE
+            (st->frame_samples == 960) ? L2HC96_RATE_GOAL(st) : 1597;
+#else
             (st->frame_samples == 960) ? CLEANROOM_FIX_96K_EXACT_HW_TARGET : 1597;
+#endif
 #else
             1597;
 #endif
@@ -2411,7 +2434,11 @@ static void optimize_and_quantize(L2hcEncoderState *st) {
                 }
                 g_pack_budget_ch0 =
 #if CLEANROOM_FIX_96K_EXACT_HW
+#if CLEANROOM_FIX_96K_MULTIRATE
+                    (st->frame_samples == 960) ? L2HC96_RATE_GOAL(st) : 1597;
+#else
                     (st->frame_samples == 960) ? CLEANROOM_FIX_96K_EXACT_HW_TARGET : 1597;
+#endif
 #else
                     1597;
 #endif
@@ -2645,7 +2672,11 @@ static void pack_mdct_res_ch(L2hcEncoderState *st, L2hcBitWriter *w, int only_ch
         /* Same x2 rule for ch1; the fixed 171 was a standard-signal fit and
          * truncates the tail on dense real music. */
         if (st->frame_samples == 960) {
+#if CLEANROOM_FIX_96K_MULTIRATE
+            budget = L2HC96_RATE_GOAL(st) + 1 - huawei_exact_decision(st, 1);
+#else
             budget = 1597 - huawei_exact_decision(st, 1);
+#endif
             if (budget < 1) budget = 1;
             if (budget > CLEANROOM_FIX_96K_RES_BUDGET_HW_MAX)
                 budget = CLEANROOM_FIX_96K_RES_BUDGET_HW_MAX;
