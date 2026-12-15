@@ -277,6 +277,16 @@
 #ifndef CLEANROOM_FIX_96K_RES_BUDGET_HW_MAX
 #define CLEANROOM_FIX_96K_RES_BUDGET_HW_MAX 255
 #endif
+/* Huawei PackMDCTRes bd>=1 has decision (0x20794-0x207e8):
+ *   thr = 2^(sf-bd) * (s11 + q),  s11 = (bd==1)?0.125:0
+ * where sf-bd is the quant_scale. Clean historically used a fixed 65536*q
+ * (=2^16*q), which only matches when quant_scale==16; on low-energy tails
+ * (e.g. new-t2 F0, mdct~0.2-0.8) it mis-decides the last has bits. Requires
+ * RES_BUDGET_HW_MAX raised (e.g. 1200) so those tail bins are reached at all.
+ * Default 0 keeps baseline / default SO unchanged; 96k-only. */
+#ifndef CLEANROOM_FIX_96K_RES_HI_THR
+#define CLEANROOM_FIX_96K_RES_HI_THR 0
+#endif
 /* 2026-12-15 experiment: Huawei FFT-MDCT and clean direct-cos MDCT are
  * mathematically identical, but real music exposes float rounding diffs at
  * quantizer boundaries.  0 keeps the historical float accumulation.  Values
@@ -2719,7 +2729,12 @@ static void pack_mdct_res_ch(L2hcEncoderState *st, L2hcBitWriter *w, int only_ch
                 if (qv == 0) continue;
                 if (w->total_bits - start_bit >= budget) break;
                 if (w->total_bits >= st->target_frame_bits) break;
+#if CLEANROOM_FIX_96K_RES_HI_THR
+                /* Huawei 0x20794-0x207e8: thr = 2^(sf-bd)*(s11+q). */
+                float thr = ldexpf(1.0f, st->scale_factors[ch][band] - bd) * (s11 + (float)qv);
+#else
                 float thr = 65536.0f * (s11 + (float)qv);
+#endif
                 int has = (fabsf(spec[k]) >= thr) ? 1 : 0;
 #if CLEANROOM_TRACE_RES
                 fprintf(stderr, "RESHI @%d ch%d b%d k%d q%d s11=%.3f thr=%.1f mdct=%.1f has=%d\n",
