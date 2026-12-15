@@ -674,6 +674,23 @@ static const int16_t HUAWEI_SF_96K[2][32] = {
 #endif
 #define L2HC96_RATE_GOAL(st) ((st)->target_frame_bits / 2 - 4)
 
+/* Huawei UpdateBandIdAndSF band-table selection cost uses a bitrate-dependent
+ * SF floor: cost += width * max(sf, PSY_COST_THR). Reversed via PsyCostHook at
+ * 0x1da18: thr=0/(-2)/(-5) at 320k/640k/960k, constant across all frames.
+ * Baseline uses floor 0; default 0 keeps it. Attack build passes the per-tier
+ * value (0/-2/-5). 96k only. */
+#ifndef CLEANROOM_FIX_96K_PSY_COST_THR
+#define CLEANROOM_FIX_96K_PSY_COST_THR 0
+#endif
+
+/* 6th-step FINALSTEP: when gain is already at the -8 floor, Huawei does not
+ * enter frac demotion (960k first frame). Default 0 keeps baseline. */
+#ifndef CLEANROOM_FIX_96K_NO_FLOOR_DEMOTION
+#define CLEANROOM_FIX_96K_NO_FLOOR_DEMOTION 0
+#endif
+#define L2HC96_PSY_COST_SF(sf) \
+    ((sf) > CLEANROOM_FIX_96K_PSY_COST_THR ? (sf) : CLEANROOM_FIX_96K_PSY_COST_THR)
+
 /* Bitstream writer matching L2HC 64-bit word format (big-endian WordsToBytes) */
 typedef struct {
     uint64_t words[512];
@@ -1071,7 +1088,7 @@ static void select_band_table_and_compute_sf(L2hcEncoderState *st) {
             );
                 if (sf < -8) sf = -8;
                 if (sf > 23) sf = 23;
-                cost += (float)((end - start) * (sf > 0 ? sf : 0));
+                cost += (float)((end - start) * (L2HC96_PSY_COST_SF(sf)));
             }
         }
         if (cost < min_cost) {
@@ -1132,7 +1149,7 @@ static void select_band_table_and_compute_sf(L2hcEncoderState *st) {
                     }
                     int sf = (int)ceilf(logf(pk) * 1.4426950408889634f);
                     if (sf < -8) sf = -8; if (sf > 23) sf = 23;
-                    c += (float)((tt[b + 1] - tt[b]) * (sf > 0 ? sf : 0));
+                    c += (float)((tt[b + 1] - tt[b]) * (L2HC96_PSY_COST_SF(sf)));
                 }
                 if (c < best_c) { best_c = c; best_ct = t; }
             }
@@ -2250,7 +2267,14 @@ static void joint_scale_frac_search(L2hcEncoderState *st) {
                 int bfinal = joint_rough_bits(st, ch, gain, frac);
                 if (bfinal <= joint_exact_goal(st, ch)) {
                     gain -= 1; if (gain < -8) gain = -8;
+#if CLEANROOM_FIX_96K_NO_FLOOR_DEMOTION
+                    /* Huawei does not enter frac demotion when gain is already
+                     * clamped at -8 (verified on 960k first frame): the 6th
+                     * under-budget probe at the gain floor keeps frac=0. */
+                    if (gain > -8) enter_frac_demotion = 1;
+#else
                     enter_frac_demotion = 1;
+#endif
                 }
             }
 #endif
