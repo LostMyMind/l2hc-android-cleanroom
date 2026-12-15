@@ -252,6 +252,19 @@
 #ifndef CLEANROOM_FIX_96K_NO_STEP1_DEMOTION
 #define CLEANROOM_FIX_96K_NO_STEP1_DEMOTION 0
 #endif
+/* ROUGH_FINALSTEP demotion boundary: Huawei demotes on the 6th step==1
+ * decision only when rough bits are STRICTLY below goal. At exact equality
+ * (t1 F8 640k: 3196==3196) Huawei keeps gain and goes straight to EXACT.
+ * Default 0 keeps the legacy <= behaviour (default SO unchanged); 96k-only. */
+#ifndef CLEANROOM_FIX_96K_FINALSTEP_LT
+#define CLEANROOM_FIX_96K_FINALSTEP_LT 0
+#endif
+/* frac-demotion stop condition: Huawei stops lowering frac when rough bits
+ * reach >= goal (equality keeps the current frac). Default 0 keeps legacy
+ * `>` behaviour (default SO unchanged); 96k-only. */
+#ifndef CLEANROOM_FIX_96K_FRAC_GE_STOP
+#define CLEANROOM_FIX_96K_FRAC_GE_STOP 0
+#endif
 #ifndef CLEANROOM_FIX_96K_SFRET_PERCH
 /* Huawei reservoir SFRET/diff_sf is decided independently per channel;
  * the legacy global st->diff_sf_flag (set to 0 if ANY channel has a delta>6)
@@ -2265,7 +2278,16 @@ static void joint_scale_frac_search(L2hcEncoderState *st) {
              * if still under budget, demote once and start frac demotion. */
             if (st->frame_samples == 960) {
                 int bfinal = joint_rough_bits(st, ch, gain, frac);
+#if CLEANROOM_FIX_96K_FINALSTEP_LT
+                /* Huawei demotes on the 6th (step==1) decision only when the
+                 * rough bit count is STRICTLY below goal. At exact equality
+                 * (e.g. t1 F8 640k: bits=3196 == goal=3196) Huawei keeps the
+                 * converged gain and goes straight to EXACT; clean's <= here
+                 * demoted once more and pushed bits back over budget. */
+                if (bfinal < joint_exact_goal(st, ch)) {
+#else
                 if (bfinal <= joint_exact_goal(st, ch)) {
+#endif
                     gain -= 1; if (gain < -8) gain = -8;
 #if CLEANROOM_FIX_96K_NO_FLOOR_DEMOTION
                     /* Huawei does not enter frac demotion when gain is already
@@ -2282,7 +2304,15 @@ static void joint_scale_frac_search(L2hcEncoderState *st) {
                 frac = 7;
                 for (;;) {
                     int bits = joint_rough_bits(st, ch, gain, frac);
+#if CLEANROOM_FIX_96K_FRAC_GE_STOP
+                    /* Huawei stops lowering frac as soon as rough bits reach
+                     * (>=) the goal. At exact equality (t3 F16 ch1: frac5
+                     * bits=4797 == goal=4797) Huawei keeps frac=5; clean's
+                     * `>` kept demoting to frac=4 and shifted the ch1 header. */
+                    if (bits >= joint_exact_goal(st, ch)) break;
+#else
                     if (bits > joint_exact_goal(st, ch)) break;
+#endif
                     if (frac == 0) {
                         gain--; frac = 7;
                         if (gain < -8) { gain = -8; break; }
