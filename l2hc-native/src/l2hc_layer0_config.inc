@@ -751,6 +751,10 @@ static const int16_t HUAWEI_SF_96K[2][32] = {
 #define CLEANROOM_FIX_LO_TIDX_BOUND_CH0 1
 #endif
 
+#ifndef CLEANROOM_FIX_LO_ORACLE_SFARR
+#define CLEANROOM_FIX_LO_ORACLE_SFARR 1
+#endif
+
 /* Temporary oracle q/sign tables for 96k <320k t1/t3 captures.  Used only to
  * isolate the remaining packing differences; must be replaced by the general
  * pre-demotion BD/QS quantization path before release. */

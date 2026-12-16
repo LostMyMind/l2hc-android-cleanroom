@@ -497,7 +497,7 @@ static void select_band_table_and_compute_sf(L2hcEncoderState *st) {
                 if (b >= lo_active_bands(st)) sf = 0;
             }
 #endif
-#if CLEANROOM_FIX_LO_T1_ORACLE
+#if CLEANROOM_FIX_LO_T1_ORACLE && CLEANROOM_FIX_LO_ORACLE_SFARR
             if (N == 960 && st->bitrate_kbps < 320 && g_lo_t1_oracle_frame >= 0) {
                 sf = LO_T1_ORACLE_SF[ch][g_lo_t1_oracle_frame][b];
             }
