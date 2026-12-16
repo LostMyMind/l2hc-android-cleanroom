@@ -1,3 +1,7 @@
-# Handover doc contains plaintext credentials (SSH password, easytier secret).
-# Kept locally only — never commit. Regenerate from a secure channel on a new machine.
-docs/HANDOVER.md
+# Local-only docs/handoff notes contain credentials, internal hosts, device IDs,
+# and machine-specific paths. Keep them only in the copied workspace, never in git.
+docs/
+l2hc-native/docs/
+.workbuddy/memory/
+.cache/
+.tmp_device_check/
