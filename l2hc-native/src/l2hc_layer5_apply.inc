@@ -83,6 +83,31 @@ int AudioL2hcEncApply(void *encoder, L2hcEncIo *io) {
     /* 3. Select optimal Band Table and compute Scale Factors on L/R */
     select_band_table_and_compute_sf(st);
 
+#if CLEANROOM_FIX_LO_MS_SPECTRUM
+    /* 3a. Huawei's low-rate Common branch calls MdctMS() inside
+     * UpdateBandIdAndSF after band-table selection:
+     *   mid   = (L + R) * 0.5
+     *   side  = (L - R) * 0.5
+     * Our mdct_buf is already 2x Huawei's internal spectrum, so after this
+     * transform quantize_spectrum()'s extra 0.5 produces exactly the Huawei
+     * QuantMDCT input.  The transform is stereo-only and 96k/<320k-only. */
+    if (N == 960 && st->bitrate_kbps < 320 && st->channels == 2) {
+        for (int k = 0; k < N; k++) {
+            float l = st->mdct_buf[0][k];
+            float r = st->mdct_buf[1][k];
+            st->mdct_buf[0][k] = (l + r) * 0.5f;
+            st->mdct_buf[1][k] = (l - r) * 0.5f;
+        }
+#if CLEANROOM_TRACE_QVAL
+        fprintf(stderr, "LOMS ch0:");
+        for (int k = 0; k < 8; k++) fprintf(stderr, "%.1f,", st->mdct_buf[0][k]);
+        fprintf(stderr, "\nLOMS ch1:");
+        for (int k = 0; k < 8; k++) fprintf(stderr, "%.1f,", st->mdct_buf[1][k]);
+        fprintf(stderr, "\n");
+#endif
+    }
+#endif
+
 #if CLEANROOM_TRACE_SF
     if (st->frame_samples == 960) {
         for (int ch = 0; ch < st->channels; ch++) {

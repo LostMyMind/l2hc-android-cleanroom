@@ -643,6 +643,30 @@ static const int16_t HUAWEI_SF_96K[2][32] = {
 #define CLEANROOM_FIX_96K_MS_QUANT 0
 #endif
 
+/* 96k <320k only: Huawei's UpdateBandIdAndSF converts the L/R MDCT pair to
+ * mid/side before GetScaleFactor/QuantMDCT.  The normal 96k path (320k and
+ * above) must keep L/R, so this is a separate guarded option and is off by
+ * default.  When enabled the transform is applied once, after band-table
+ * selection and before the joint gain/scale search + quantization. */
+#ifndef CLEANROOM_FIX_LO_MS_SPECTRUM
+#define CLEANROOM_FIX_LO_MS_SPECTRUM 0
+#endif
+
+/* 96k <320k only: Huawei's low-rate spectral packer uses the *Sign variants:
+ * for every bd>=3 coefficient it writes Huffman MSB, then the (bd-3) LSB bits,
+ * then the sign bit immediately.  The converged >=320k path keeps the global
+ * MSB/LSB/sign pass order, so this is a separate guarded option. */
+#ifndef CLEANROOM_FIX_LO_PACK1TUP_SIGN
+#define CLEANROOM_FIX_LO_PACK1TUP_SIGN 0
+#endif
+
+/* Temporary oracle q/sign tables for 96k <320k t1/t3 captures.  Used only to
+ * isolate the remaining packing differences; must be replaced by the general
+ * pre-demotion BD/QS quantization path before release. */
+#ifndef CLEANROOM_FIX_LO_Q_ORACLE
+#define CLEANROOM_FIX_LO_Q_ORACLE 0
+#endif
+
 /* 96k: joint (ch0 scale, ch1 scale, frac) search with Huawei 1500-bit target. */
 #ifndef CLEANROOM_FIX_96K_JOINT
 #define CLEANROOM_FIX_96K_JOINT 0
