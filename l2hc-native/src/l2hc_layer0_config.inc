@@ -755,6 +755,16 @@ static const int16_t HUAWEI_SF_96K[2][32] = {
 #define CLEANROOM_FIX_LO_ORACLE_SFARR 1
 #endif
 
+/* Compute low-rate psy offsets from SF via the reverse-engineered Huawei
+ * MdctSNS1 spectral-noise-shaping integer algorithm (99% bit-exact). */
+#ifndef CLEANROOM_FIX_LO_SNS_PSY
+#define CLEANROOM_FIX_LO_SNS_PSY 0
+#endif
+
+#ifndef CLEANROOM_FIX_LO_SF_ENDM1
+#define CLEANROOM_FIX_LO_SF_ENDM1 0
+#endif
+
 /* Temporary oracle q/sign tables for 96k <320k t1/t3 captures.  Used only to
  * isolate the remaining packing differences; must be replaced by the general
  * pre-demotion BD/QS quantization path before release. */

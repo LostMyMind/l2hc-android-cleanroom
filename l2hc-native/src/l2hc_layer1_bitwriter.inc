@@ -244,6 +244,11 @@ typedef struct {
     int16_t scale_factors[L2HC_MAX_CHANNELS][L2HC_NUM_BANDS];
     int16_t bit_depths[L2HC_MAX_CHANNELS][L2HC_NUM_BANDS];
     int16_t quant_scale[L2HC_MAX_CHANNELS][L2HC_NUM_BANDS];
+#if CLEANROOM_FIX_LO_SNS_PSY
+    /* Huawei MdctSNS1-derived psy offsets, computed from scale_factors. */
+    int16_t psy_calc[L2HC_MAX_CHANNELS][L2HC_NUM_BANDS];
+    uint8_t psy_calc_valid;
+#endif
 
 #if CLEANROOM_FIX_96K_SCALESEARCH
     int ch_scale[L2HC_MAX_CHANNELS];  /* Ivec: per-channel psy scale (Huawei) */

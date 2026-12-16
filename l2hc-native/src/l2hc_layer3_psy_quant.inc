@@ -3,6 +3,10 @@
 #include "l2hc_layer3_lo_t1_oracle.inc"
 static int g_lo_t1_oracle_frame = -1;
 #endif
+#if CLEANROOM_FIX_LO_SNS_PSY
+static int16_t g_lo_sns_psy[2][L2HC_NUM_BANDS];
+static int g_lo_sns_psy_valid = 0;
+#endif
 
 #ifndef CLEANROOM_FIX_LO_BANDTAB
 #define CLEANROOM_FIX_LO_BANDTAB 0
@@ -53,10 +57,77 @@ static const int16_t LO_PSY0[32] = {
 static const int16_t LO_PSY1[32] = {
     -1,-1,0,1,1,0,1,-1,0,0,0,-1,-1,-1,-1,1,-1,0,-2,-1,-2,-4,-4,-4,-5,-2,-5,-4};
 
+#if CLEANROOM_FIX_LO_SNS_PSY
+/* Reverse-engineered Huawei MdctSNS1 (0x16e40): derive per-band psy offsets
+ * from the band scale factors.  Verified 468/472 against the capture.
+ *   step1: ch1 = max(sf0,sf1) - trunc(0.75*|sf0-sf1|)
+ *   step2 (each ch): avg=sum/n+1; x[b]=trunc(f*max(0,prev-cur)+f*max(0,nxt-cur)+cur),
+ *          f = (avg<cur)?0.375:0.25, edge neighbours = cur-2
+ *   step3 (each ch): avg=sum/n+1; x[b]=trunc(cur<avg ? avg-0.5*(avg-cur)
+ *                                                    : avg+0.375*(cur-avg))
+ *   psy[b] = original_sf[b] - x[b]
+ */
+static void lo_compute_sns_psy(const L2hcEncoderState *st) {
+    (void)st;
+    const int n = lo_active_bands(st);
+    if (n < 1) return;
+    int sf0[L2HC_NUM_BANDS], sf1[L2HC_NUM_BANDS];
+    int t1[L2HC_NUM_BANDS], x[L2HC_NUM_BANDS], y[L2HC_NUM_BANDS];
+    int ch, b;
+    for (b = 0; b < n; b++) {
+        sf0[b] = st->scale_factors[0][b];
+        sf1[b] = st->scale_factors[1][b];
+    }
+    for (b = 0; b < n; b++) {
+        int mx = sf0[b] > sf1[b] ? sf0[b] : sf1[b];
+        int df = sf0[b] > sf1[b] ? sf0[b] - sf1[b] : sf1[b] - sf0[b];
+        t1[b] = mx - (int)(0.75f * df);   /* trunc toward zero */
+    }
+    /* smooth pass for one channel, result in y[] */
+#define LO_SNS_SMOOTH(src) do { \
+        int sum = 0; for (b = 0; b < n; b++) sum += (src)[b]; \
+        int avg = sum / n + 1; \
+        for (b = 0; b < n; b++) { \
+            int cur = (src)[b]; \
+            float f = (avg < cur) ? 0.375f : 0.25f; \
+            int prev = (b > 0) ? (src)[b-1] : cur - 2; \
+            int nxt  = (b < n-1) ? (src)[b+1] : cur - 2; \
+            int dp = prev - cur; if (dp < 0) dp = 0; \
+            int dn = nxt - cur;  if (dn < 0) dn = 0; \
+            x[b] = (int)(f*dp + f*dn + cur); \
+        } \
+        { int sum2 = 0; for (b = 0; b < n; b++) sum2 += x[b]; \
+          int avg2 = sum2 / n + 1; \
+          for (b = 0; b < n; b++) { \
+            int cur = x[b]; \
+            float d = (cur < avg2) ? (avg2 - 0.5f*(avg2-cur)) \
+                                   : (avg2 + 0.375f*(cur-avg2)); \
+            y[b] = (int)d; \
+          } } \
+    } while (0)
+    LO_SNS_SMOOTH(sf0);
+    for (b = 0; b < n; b++) {
+        g_lo_sns_psy[0][b] = (int16_t)(sf0[b] - y[b]);
+        g_lo_sns_psy[1][b] = 0;
+    }
+    LO_SNS_SMOOTH(t1);
+    for (b = 0; b < n; b++)
+        g_lo_sns_psy[1][b] = (int16_t)(sf1[b] - y[b]);
+    for (b = n; b < L2HC_NUM_BANDS; b++) {
+        g_lo_sns_psy[0][b] = 0;
+        g_lo_sns_psy[1][b] = 0;
+    }
+}
+#endif
+
 static int16_t lo_psy_value(int ch, int b) {
 #if CLEANROOM_FIX_LO_T1_ORACLE && CLEANROOM_FIX_LO_ORACLE_PSY
     if (g_lo_t1_oracle_frame >= 0)
         return LO_T1_ORACLE_PSY[ch][g_lo_t1_oracle_frame][b];
+#endif
+#if CLEANROOM_FIX_LO_SNS_PSY
+    if (g_lo_sns_psy_valid && b < L2HC_NUM_BANDS)
+        return g_lo_sns_psy[ch][b];
 #endif
     if (b >= 28) return 0;
     return (ch == 0) ? LO_PSY0[b] : LO_PSY1[b];
@@ -412,7 +483,11 @@ static void select_band_table_and_compute_sf(L2hcEncoderState *st) {
 #endif
                 const int16_t *ct = &sf_band_tables[st->ch_table[ch] * 33];
                 float pk = 1e-10f;
-                for (int k = ct[b]; k < ct[b + 1] && k < N; k++) {
+                int sf_end = ct[b + 1];
+#if CLEANROOM_FIX_LO_SF_ENDM1
+                if (st->frame_samples == 960 && st->bitrate_kbps < 320 && sf_end > ct[b]) sf_end--;
+#endif
+                for (int k = ct[b]; k < sf_end && k < N; k++) {
 #if CLEANROOM_FIX_96K_INJECT_SMOOTH
                     float a = (ch == 1) ? fabsf(HW_SMOOTH_CH1[k]) : fabsf(spec[k]) * 0.5f;
 #else
@@ -507,6 +582,14 @@ static void select_band_table_and_compute_sf(L2hcEncoderState *st) {
             st->scale_factors[ch][b] = (int16_t)sf;
         }
     }
+#if CLEANROOM_FIX_LO_SNS_PSY
+    if (N == 960 && st->bitrate_kbps < 320) {
+        lo_compute_sns_psy(st);
+        g_lo_sns_psy_valid = 1;
+    } else {
+        g_lo_sns_psy_valid = 0;
+    }
+#endif
 #if CLEANROOM_TRACE_LO_SEL
     if (N == 960 && st->bitrate_kbps < 320) {
         for (int ch = 0; ch < st->channels; ch++) {
