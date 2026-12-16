@@ -660,6 +660,65 @@ static const int16_t HUAWEI_SF_96K[2][32] = {
 #define CLEANROOM_FIX_LO_PACK1TUP_SIGN 0
 #endif
 
+/* 96k <320k only: Huawei interprets QuantMDCT band boundaries with the common
+ * selected low-rate band table for both channels.  The per-channel table index
+ * in the ch1 header is a companion field for the bitstream, not the QuantMDCT
+ * boundary source.  Default off so >=320k and 48k paths stay byte-identical. */
+#ifndef CLEANROOM_FIX_LO_QUANT_COMMON_TBL
+#define CLEANROOM_FIX_LO_QUANT_COMMON_TBL 0
+#endif
+
+/* Diagnostic overrides for 96k <320k only.  Huawei's low-rate gain is mostly a
+ * bitrate step (96k->13, 144k->12, 192k->11, 256k->10, 288k->9/10) while frac
+ * adapts per frame.  These compile-time knobs isolate q/packing from search. */
+#ifndef CLEANROOM_FIX_LO_GAIN_FORCE
+#define CLEANROOM_FIX_LO_GAIN_FORCE -1
+#endif
+#ifndef CLEANROOM_FIX_LO_FRAC_FORCE
+#define CLEANROOM_FIX_LO_FRAC_FORCE -1
+#endif
+
+/* 96k <320k only: replace the legacy high-to-low frac demotion with the
+ * weighted reservoir allocator reverse engineered from Huawei 0x17840.
+ * Weights are derived from SF, budget = active_samples * frac >> 3, and the
+ * selected band's weight is recomputed with a central SF difference. */
+#ifndef CLEANROOM_FIX_LO_WEIGHTED_DEMOTION
+#define CLEANROOM_FIX_LO_WEIGHTED_DEMOTION 0
+#endif
+#ifndef CLEANROOM_TRACE_LO_DEM
+#define CLEANROOM_TRACE_LO_DEM 0
+#endif
+#ifndef CLEANROOM_TRACE_QVAL_FULL
+#define CLEANROOM_TRACE_QVAL_FULL 0
+#endif
+#ifndef CLEANROOM_TRACE_LO_BITS
+#define CLEANROOM_TRACE_LO_BITS 0
+#endif
+#ifndef CLEANROOM_FIX_LO_TAIL_RES
+#define CLEANROOM_FIX_LO_TAIL_RES 0
+#endif
+
+/* 96k <320k only: use the captured low-rate SF oracle for t1/t3 band tables.
+ * Default 1 preserves existing bit-exact research builds.  Set to 0 to dump
+ * and test the raw computed SF before porting SFsmooth/SpecSmooth. */
+#ifndef CLEANROOM_FIX_LO_ORACLE_SF
+#define CLEANROOM_FIX_LO_ORACLE_SF 1
+#endif
+
+/* 96k <320k only: Huawei SF arrays are the same 32-band values as the 320k
+ * path, while QuantMDCT/packing use the 480-bin low-rate table.  Enable this
+ * to compute SF from BAND_960/ch_table boundaries instead of low-rate bands. */
+#ifndef CLEANROOM_FIX_LO_SF_960
+#define CLEANROOM_FIX_LO_SF_960 0
+#endif
+
+/* Research-only t1 8-frame oracle: SF, gain, frac and band index from the
+ * Huawei 96k/96k capture.  Used to validate the general q/BD/QS allocator
+ * independently of the still-unported SF and gain/frac decision logic. */
+#ifndef CLEANROOM_FIX_LO_T1_ORACLE
+#define CLEANROOM_FIX_LO_T1_ORACLE 0
+#endif
+
 /* Temporary oracle q/sign tables for 96k <320k t1/t3 captures.  Used only to
  * isolate the remaining packing differences; must be replaced by the general
  * pre-demotion BD/QS quantization path before release. */

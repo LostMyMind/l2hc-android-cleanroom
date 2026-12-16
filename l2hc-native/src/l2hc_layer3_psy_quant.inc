@@ -1,4 +1,8 @@
 #include "l2hc_layer3_lo_q_oracle.inc"
+#if CLEANROOM_FIX_LO_T1_ORACLE
+#include "l2hc_layer3_lo_t1_oracle.inc"
+static int g_lo_t1_oracle_frame = -1;
+#endif
 
 #ifndef CLEANROOM_FIX_LO_BANDTAB
 #define CLEANROOM_FIX_LO_BANDTAB 0
@@ -48,10 +52,105 @@ static const int16_t LO_PSY0[32] = {
     0,0,1,2,3,1,2,1,0,0,0,0,0,0,0,2,0,1,-1,-1,-2,-1,-1,0,-1,0,-1,-2};
 static const int16_t LO_PSY1[32] = {
     -1,-1,0,1,1,0,1,-1,0,0,0,-1,-1,-1,-1,1,-1,0,-2,-1,-2,-4,-4,-4,-5,-2,-5,-4};
+
+static int16_t lo_psy_value(int ch, int b) {
+#if CLEANROOM_FIX_LO_T1_ORACLE
+    if (g_lo_t1_oracle_frame >= 0)
+        return LO_T1_ORACLE_PSY[ch][g_lo_t1_oracle_frame][b];
+#endif
+    if (b >= 28) return 0;
+    return (ch == 0) ? LO_PSY0[b] : LO_PSY1[b];
+}
+#endif
+
+#if CLEANROOM_FIX_LO_WEIGHTED_DEMOTION
+/* Huawei UpdatePsyQuantScaleQuater weighted reservoir allocator (0x17840).
+ * Confirmed against the per-band weight array and every BD/QS update in F0:
+ * term=min(max(4*max(sf,10)-40,0),40); initial difference is forward for b0,
+ * central for inner bands, and the special b-2 form for the last band.  After
+ * a demotion the current SF is clamped upward by 1 when b==flag, so low-rate
+ * Common (flag=1) demotes b1 aggressively on its next update. */
+static int16_t lo_dem_term(int p) {
+    if (p < 10) p = 10;
+    int v = 4 * p - 40;
+    return (int16_t)(v < 40 ? v : 40);
+}
+static int lo_dem_initial_weight(const int16_t *sf, const int16_t *bd,
+                                 const int16_t *widths, int b, int n) {
+    (void)widths;
+    int p = sf[b];
+    int val = -6 * bd[b] + lo_dem_term(p);
+    if (b == 0) {
+        val += 4 * (sf[0] - sf[1]) + 4;
+    } else if (b == n - 1) {
+        val += 4 * ((2 * p + 1) - (p + sf[b - 1]));
+    } else {
+        val += 4 * (2 * p - sf[b - 1] - sf[b + 1]);
+    }
+    return (bd[b] + 2) * val;
+}
+static int lo_dem_updated_weight(const int16_t *sf, const int16_t *bd,
+                                 const int16_t *widths, int b, int n, int flag) {
+    (void)widths;
+    int p = sf[b];
+    int prev = (b == 0) ? p - 1 : sf[b - 1];
+    int next = (b == n - 1 || b == flag) ? p - 1 : sf[b + 1];
+    int val = -6 * bd[b] + lo_dem_term(p) + 4 * (2 * p - prev - next);
+    return (bd[b] + 2) * val;
+}
+static void lo_weighted_demotion_arr(const int16_t *sf, int16_t *bd, int16_t *qs,
+                                     const int16_t *widths, int n, int frac,
+                                     int flag) {
+    if (frac <= 0 || n <= 1) return;
+    int16_t w[L2HC_NUM_BANDS];
+    int active = 0;
+    for (int b = 0; b < n; b++) {
+        if (bd[b] > 0) active += widths[b];
+    }
+    int budget = (active * frac) >> 3;
+    for (int b = 0; b < n; b++)
+        w[b] = (int16_t)(bd[b] > 0 ? lo_dem_initial_weight(sf, bd, widths, b, n)
+                                   : 10000);
+#if CLEANROOM_TRACE_LO_DEM
+    if (frac <= 4 && n >= 30) {
+        fprintf(stderr, "LODEMINIT n=%d frac=%d active=%d budget=%d bd=", n, frac, active, budget);
+        for (int b = 0; b < n; b++) fprintf(stderr, "%d,", bd[b]);
+        fprintf(stderr, " w20=%d w23=%d w24=%d w30=%d\n", w[20], w[23], w[24], w[30]);
+    }
+#endif
+    while (budget >= 1) {
+        int best = -1, bestw = 10000;
+        for (int b = 0; b < n; b++) {
+            if (bd[b] > 0 && w[b] <= bestw) {
+                best = b; bestw = w[b];
+            }
+        }
+        if (best < 0) break;
+        bd[best]--;
+        if (qs) qs[best]++;
+        budget -= widths[best];
+        w[best] = (int16_t)lo_dem_updated_weight(sf, bd, widths, best, n, flag);
+#if CLEANROOM_TRACE_LO_DEM
+        fprintf(stderr, "LODEM n=%d frac=%d active=%d budget=%d best=%d w=%d bd=%d\n",
+                n, frac, active, budget, best, bestw, bd[best]);
+#endif
+    }
+}
+static void lo_weighted_demotion(L2hcEncoderState *st, int ch, int frac,
+                                 const int16_t *tbl, int n) {
+    lo_weighted_demotion_arr(st->scale_factors[ch], st->bit_depths[ch],
+                             st->quant_scale[ch], tbl, n, frac, 1);
+}
 #endif
 
 static void select_band_table_and_compute_sf(L2hcEncoderState *st) {
     const int N = st->frame_samples;
+#if CLEANROOM_FIX_LO_T1_ORACLE
+    if (N == 960 && st->bitrate_kbps < 320) {
+        g_lo_t1_oracle_frame++;
+        if (g_lo_t1_oracle_frame > 7) g_lo_t1_oracle_frame = 7;
+    }
+#endif
     const int16_t *band_tables = BAND_480;
     if (N == 960) band_tables = BAND_960;
     else if (N == 240) band_tables = BAND_240;
@@ -264,6 +363,14 @@ static void select_band_table_and_compute_sf(L2hcEncoderState *st) {
         st->ch_table[1] = (best_t == 7) ? 1 : (best_t == 0) ? 3 : best_t;
     }
 #endif
+#if CLEANROOM_FIX_LO_T1_ORACLE
+    if (N == 960 && st->bitrate_kbps < 320 && g_lo_t1_oracle_frame >= 0) {
+        st->band_table_idx = LO_T1_ORACLE_BAND[g_lo_t1_oracle_frame];
+        st->ch_table[0] = st->band_table_idx;
+        if (st->band_table_idx != 7 && st->band_table_idx != 0)
+            st->ch_table[1] = st->band_table_idx;
+    }
+#endif
     const int16_t *tbl = &band_tables[best_t * 33];
     for (int ch = 0; ch < st->channels; ch++) {
         const float *spec = st->mdct_buf[ch];
@@ -282,7 +389,13 @@ static void select_band_table_and_compute_sf(L2hcEncoderState *st) {
             );
 #if CLEANROOM_FIX_96K_HWSF
             if (N == 960) {
-                const int16_t *ct = &band_tables[st->ch_table[ch] * 33];
+#if CLEANROOM_FIX_LO_SF_960
+                const int16_t *sf_band_tables =
+                    (N == 960 && st->bitrate_kbps < 320) ? BAND_960 : band_tables;
+#else
+                const int16_t *sf_band_tables = band_tables;
+#endif
+                const int16_t *ct = &sf_band_tables[st->ch_table[ch] * 33];
                 float pk = 1e-10f;
                 for (int k = ct[b]; k < ct[b + 1] && k < N; k++) {
 #if CLEANROOM_FIX_96K_INJECT_SMOOTH
@@ -294,6 +407,9 @@ static void select_band_table_and_compute_sf(L2hcEncoderState *st) {
                 }
 #if CLEANROOM_FIX_LO_HEADER && CLEANROOM_FIX_LO_SELTABLE
                 if (st->bitrate_kbps < 320) {
+#if !CLEANROOM_FIX_LO_ORACLE_SF
+                    sf = (int)ceilf(logf(pk) * 1.4426950408889634f);
+#else
                     /* Huawei SpecSmooth stores max log2 of abs(mdct) computed by
                      * an approximate log routine, then applies class-dependent
                      * downward adjustments.  For bit-exact low rate we use the
@@ -323,6 +439,7 @@ static void select_band_table_and_compute_sf(L2hcEncoderState *st) {
                         else if (t1 == 3) sf = LO_SF_T3_CH1[b];
                         else sf = (int)ceilf(logf(pk) * 1.4426950408889634f);
                     }
+#endif
                 } else
 #endif
                 sf = (int)ceilf(logf(pk) * 1.4426950408889634f);
@@ -355,6 +472,11 @@ static void select_band_table_and_compute_sf(L2hcEncoderState *st) {
 #if CLEANROOM_FIX_LO_HEADER && CLEANROOM_FIX_LO_SELTABLE
             if (N == 960 && st->bitrate_kbps < 320) {
                 if (b >= lo_active_bands(st)) sf = 0;
+            }
+#endif
+#if CLEANROOM_FIX_LO_T1_ORACLE
+            if (N == 960 && st->bitrate_kbps < 320 && g_lo_t1_oracle_frame >= 0) {
+                sf = LO_T1_ORACLE_SF[ch][g_lo_t1_oracle_frame][b];
             }
 #endif
             if (sf < -8) sf = -8;
@@ -519,7 +641,14 @@ static void quantize_spectrum(L2hcEncoderState *st, int ch) {
 #else
         const int16_t *base = (st->sample_rate >= 96000) ? BAND_960 : BAND_480;
 #endif
+#if CLEANROOM_FIX_LO_QUANT_COMMON_TBL
+        if (st->bitrate_kbps < 320)
+            tbl = &base[st->band_table_idx * 33];       /* Huawei QuantMDCT: common table */
+        else
+            tbl = &base[st->ch_table[ch] * 33];
+#else
         tbl = &base[st->ch_table[ch] * 33];
+#endif
     }
 #endif
 
@@ -534,6 +663,12 @@ static void quantize_spectrum(L2hcEncoderState *st, int ch) {
             int scl = st->ch_scale[ch];
 #if CLEANROOM_FIX_LO_HEADER && CLEANROOM_FIX_LO_SELTABLE
             if (st->bitrate_kbps < 320) {
+#if CLEANROOM_FIX_LO_WEIGHTED_DEMOTION
+                /* set_bdqs_scale() has already applied the general Huawei
+                 * UpdatePsyQuantScaleQuater allocator for this channel. */
+                if (st->bit_depths[ch][b] > 0) active_samples += (tbl[b+1] - tbl[b]);
+                continue;
+#else
                 /* Final UpdatePsyQuantScaleQuater BD/QS arrays from the
                  * machine code at gain=13 frac=3; selected by oracle band ids.
                  * A general port of the reservoir allocator is still pending. */
@@ -559,6 +694,7 @@ static void quantize_spectrum(L2hcEncoderState *st, int ch) {
                 }
                 if (st->bit_depths[ch][b] > 0) active_samples += (tbl[b+1] - tbl[b]);
                 continue;
+#endif
             }
 #endif
             int bd = sf - scl; if (bd < 0) bd = 0;
@@ -733,6 +869,14 @@ static void quantize_spectrum(L2hcEncoderState *st, int ch) {
         fprintf(stderr, "QVALTRACE ch%d:", ch);
         for (int k = 0; k < 40; k++) fprintf(stderr, "%d,", q[k]);
         fprintf(stderr, "\n");
+        fprintf(stderr, "PACKS ch%d:", ch);
+        for (int k = 0; k < 40; k++) fprintf(stderr, "%d,", sign[k]);
+        fprintf(stderr, "\n");
+#if CLEANROOM_TRACE_QVAL_FULL
+        fprintf(stderr, "QSPEC ch%d:", ch);
+        for (int k = 0; k < N; k++) fprintf(stderr, "%.8g,", spec[k]);
+        fprintf(stderr, "\n");
+#endif
     }
 #endif
 }
@@ -1100,6 +1244,31 @@ static int select_2tup_table(const L2hcEncoderState *st, int ch);
 static int select_4tup_table(const L2hcEncoderState *st, int ch);
 /* Set BD/QS from SF and a given scale for one channel (Huawei psy formula). */
 static void set_bdqs_scale(L2hcEncoderState *st, int ch, int scale) {
+#if CLEANROOM_FIX_LO_WEIGHTED_DEMOTION && CLEANROOM_FIX_LO_HEADER && CLEANROOM_FIX_LO_SELTABLE
+    if (st->frame_samples == 960 && st->bitrate_kbps < 320) {
+        const int n = lo_active_bands(st);
+        int16_t widths[L2HC_NUM_BANDS];
+        const int16_t *base = BAND_480_LOW_BR;
+        const int16_t *tbl = &base[st->band_table_idx * 33];
+        for (int b = 0; b < n; b++) {
+            widths[b] = (int16_t)(tbl[b + 1] - tbl[b]);
+            int sf = st->scale_factors[ch][b];
+            int psf = scale + lo_psy_value(ch, b);
+            int bd = sf - psf; if (bd < 0) bd = 0;
+            int qs = (sf < psf) ? sf : psf;
+            st->bit_depths[ch][b] = (int16_t)bd;
+            st->quant_scale[ch][b] = (int16_t)qs;
+        }
+        for (int b = n; b < L2HC_NUM_BANDS; b++) {
+            st->bit_depths[ch][b] = 0;
+            st->quant_scale[ch][b] = 0;
+        }
+        lo_weighted_demotion_arr(st->scale_factors[ch], st->bit_depths[ch],
+                                 st->quant_scale[ch], widths, n,
+                                 st->frac_gain, 1);
+        return;
+    }
+#endif
     for (int b = 0; b < L2HC_NUM_BANDS; b++) {
         int sf = st->scale_factors[ch][b];
         int bd = sf - scale; if (bd < 0) bd = 0;
@@ -1285,8 +1454,7 @@ static int joint_rough_bits(L2hcEncoderState *st, int ch, int gain, int frac) {
         int bd = sf - gain;
 #if CLEANROOM_FIX_LO_HEADER && CLEANROOM_FIX_LO_SELTABLE
         if (st->frame_samples == 960 && st->bitrate_kbps < 320) {
-            const int16_t *psy = (ch == 0) ? LO_PSY_CH0 : LO_PSY_CH1;
-            bd -= psy[b];
+            bd -= lo_psy_value(ch, b);
         }
 #endif
         if (bd < 0) bd = 0;
@@ -1294,9 +1462,22 @@ static int joint_rough_bits(L2hcEncoderState *st, int ch, int gain, int frac) {
         if (bd > 0) active += widths[b];
     }
     if (frac > 0) {
-        int budget = (active * frac) >> 3;
-        for (int b = nbands - 1; b >= 0 && budget >= 1; b--) {
-            if (bds[b] > 0) { bds[b]--; budget -= widths[b]; }
+#if CLEANROOM_FIX_LO_WEIGHTED_DEMOTION && CLEANROOM_FIX_LO_HEADER && CLEANROOM_FIX_LO_SELTABLE
+        if (st->frame_samples == 960 && st->bitrate_kbps < 320) {
+            int16_t dem_widths[L2HC_NUM_BANDS];
+            const int16_t *base = BAND_480_LOW_BR;
+            const int16_t *dem_tbl = &base[st->band_table_idx * 33];
+            for (int b = 0; b < nbands; b++)
+                dem_widths[b] = (int16_t)(dem_tbl[b + 1] - dem_tbl[b]);
+            lo_weighted_demotion_arr(st->scale_factors[ch], bds, NULL,
+                                     dem_widths, nbands, frac, 1);
+        } else
+#endif
+        {
+            int budget = (active * frac) >> 3;
+            for (int b = nbands - 1; b >= 0 && budget >= 1; b--) {
+                if (bds[b] > 0) { bds[b]--; budget -= widths[b]; }
+            }
         }
     }
     int rough_bits = count_bits_rough(bds, nbands, widths);
@@ -1552,8 +1733,55 @@ static void joint_scale_frac_search(L2hcEncoderState *st) {
             quantize_spectrum(st, ch);
             fracs[ch] = frac;
         }
+#if CLEANROOM_FIX_LO_T1_ORACLE
+        if (g_lo_t1_oracle_frame >= 0) {
+            gain = LO_T1_ORACLE_GAIN[g_lo_t1_oracle_frame];
+            frac = LO_T1_ORACLE_FRAC[g_lo_t1_oracle_frame];
+        }
+#endif
+#if CLEANROOM_FIX_LO_GAIN_FORCE >= 0
+        gain = CLEANROOM_FIX_LO_GAIN_FORCE;
+#endif
+#if CLEANROOM_FIX_LO_FRAC_FORCE >= 0
+        frac = CLEANROOM_FIX_LO_FRAC_FORCE;
+#endif
+#if CLEANROOM_FIX_LO_GAIN_FORCE >= 0 || CLEANROOM_FIX_LO_FRAC_FORCE >= 0 || CLEANROOM_FIX_LO_T1_ORACLE
+        for (int ch = 0; ch < st->channels; ch++) {
+            st->ch_scale[ch] = gain;
+            st->frac_gain = frac;
+            st->ch_frac[ch] = frac;
+            set_bdqs_scale(st, ch, gain);
+            quantize_spectrum(st, ch);
+            fracs[ch] = frac;
+        }
+#endif
 #if CLEANROOM_TRACE_LO_SEL
         fprintf(stderr, "LOJOINT gain=%d frac=%d\n", gain, frac);
+#endif
+#if CLEANROOM_TRACE_ROUGH && CLEANROOM_FIX_LO_GAIN_FORCE >= 0
+        {
+            int saved_frac = st->frac_gain;
+            for (int tf = 7; tf >= 0; tf--) {
+                st->frac_gain = tf;
+                for (int ch = 0; ch < st->channels; ch++) {
+                    st->ch_frac[ch] = tf;
+                    set_bdqs_scale(st, ch, gain);
+                    quantize_spectrum(st, ch);
+                }
+                int rb = joint_rough_bits(st, 0, gain, tf)
+                       + ((st->channels > 1) ? joint_rough_bits(st, 1, gain, tf) : 0);
+                int eb = joint_exact_decision(st, 0)
+                       + ((st->channels > 1) ? joint_exact_decision(st, 1) : 0);
+                fprintf(stderr, "FORCEDROUGH gain=%d frac=%d rough=%d exact=%d\n",
+                        gain, tf, rb, eb);
+            }
+            st->frac_gain = saved_frac;
+            for (int ch = 0; ch < st->channels; ch++) {
+                st->ch_frac[ch] = saved_frac;
+                set_bdqs_scale(st, ch, gain);
+                quantize_spectrum(st, ch);
+            }
+        }
 #endif
         st->global_gain = -8;
         st->ms_flag = 1;
