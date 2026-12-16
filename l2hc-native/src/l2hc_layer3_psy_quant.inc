@@ -187,29 +187,44 @@ static void select_band_table_and_compute_sf(L2hcEncoderState *st) {
                     float a = fabsf(spec[k]) * 0.5f;
                     if (a > peak) peak = a;
                 }
-                int v = (int)(logf(peak) * 1.4426950408889634f);
+                int v = (int)ceilf(logf(peak) * 1.4426950408889634f);
                 if (v < -8) v = -8;
                 if (v > 23) v = 23;
                 sf[b] = v;
             }
+#if CLEANROOM_FIX_LO_T1_ORACLE && CLEANROOM_FIX_LO_T1_ORACLE_SEL_SF
+            if (g_lo_t1_oracle_frame >= 0) {
+                int of = g_lo_t1_oracle_frame > 7 ? 7 : g_lo_t1_oracle_frame;
+                for (int b = 0; b < n; b++)
+                    sf[b] = LO_T1_ORACLE_SF[1][of][b];
+            }
+#endif
+#if CLEANROOM_TRACE_LO_SEL
+            fprintf(stderr, "LOSELTSF t%d n%d sf=", t, n);
+            for (int b = 0; b < n; b++) fprintf(stderr, "%d,", sf[b]);
+            fprintf(stderr, "\n");
+#endif
             /* Empirically fitted decay: n=31 (w1=31) uses 1.30, other
              * candidates use 1.257.  Both are 96k/<320k-only constants. */
-            const float A = (n == 31) ? 1.30f : 1.257f;
+            static const float A_T[8] = {1.384736f,1.376000f,1.404013f,1.392135f,1.251033f,1.249667f,1.253364f,1.255811f};
+            const float A = A_T[t];
             float num = 0.0f, den = 0.0f;
             for (int b = 0; b < n; b++) {
                 float decay = 1.0f - A * (float)(b + 1) / (float)n;
                 if (decay < 0.05f) decay = 0.05f;
+                if (decay > 4.0f) decay = 4.0f;
                 float w = decay * (float)LO_SEL_BD[t][b];
-                if (w < 1.0f) w = 1.0f;
-                if (w > 4.0f) w = 4.0f;
                 int p = b + 1; if (p >= n) p = n - 1;
                 int q = b + 2; if (q >= n) q = n - 1;
                 float f = 8.0f - (float)(abs(sf[p] - sf[b]) + abs(sf[p] - sf[q]));
-                if (f < 1.0f) f = 1.0f;
+                if (f < 0.0f) f = 0.0f;
                 num += w * f;
                 den += w;
             }
-            float cost = den > 0.0f ? num / den : 1e30f;
+            static const float LO_SEL_PENALTY[8] = {
+                0.129910f, 0.117042f, 0.284505f, 0.438729f,
+                0.403669f, 0.394195f, 0.500000f, 0.475558f};
+            float cost = den > 0.0f ? num / den + LO_SEL_PENALTY[t] : 1e30f;
 #if CLEANROOM_TRACE_LO_SEL
             fprintf(stderr, "LOSELT ch1 t%d n%d cost=%.6f\n", t, n, cost);
 #endif
@@ -363,7 +378,7 @@ static void select_band_table_and_compute_sf(L2hcEncoderState *st) {
         st->ch_table[1] = (best_t == 7) ? 1 : (best_t == 0) ? 3 : best_t;
     }
 #endif
-#if CLEANROOM_FIX_LO_T1_ORACLE
+#if CLEANROOM_FIX_LO_T1_ORACLE && CLEANROOM_FIX_LO_T1_ORACLE_BAND
     if (N == 960 && st->bitrate_kbps < 320 && g_lo_t1_oracle_frame >= 0) {
         st->band_table_idx = LO_T1_ORACLE_BAND[g_lo_t1_oracle_frame];
         st->ch_table[0] = st->band_table_idx;
