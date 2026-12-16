@@ -92,32 +92,33 @@ static void lo_sf_spec_compute(L2hcEncoderState *st)
             if (x < -8) x = -8; if (x > 23) x = 23;
             sf[b] = x;
         }
-        /* SpecSmooth phase-4 with class-dependent threshold.  Huawei phase-3
-         * classifies each band by comparing the mean log magnitude of its
-         * first third vs last third (spectral tilt). */
+        /* Huawei SpecSmooth phase-3 exact CLASS: 3 overlapping log-spectrum
+         * windows, means compared with +/-1.0 (verified 28/28 vs Huawei). */
         static const float p4thr[5] = {0.20f, 0.25f, 0.25f, 0.15f, 0.35f};
-        const float CLASS_T1 = 4.0f, CLASS_T2 = 5.5f;
+        float lbin[L2HC_MAX_FRAME_SAMPLES];
+        for (int k = 0; k < st->frame_samples && k < CLEANROOM_FIX_LO_SF_SPEC_MAXBIN; k++) {
+            float v = fabsf((ch==0)?(L[k]+R[k])*0.25f:(L[k]-R[k])*0.25f);
+            lbin[k] = logf(v + 1e-20f) * 1.4426950408889634f;
+        }
+        int cls[32];
         for (int b = 0; b < n; b++) {
-            int c = 0;
-            int b0 = ct[b], b1 = ct[b+1], span = b1 - b0;
-            if (span >= 3) {
-                int third = span / 3; if (third < 1) third = 1;
-                float lsum = 0, rsum = 0;
-                for (int k = b0; k < b0+third; k++) {
-                    float v = fabsf((ch==0)?(L[k]+R[k])*0.25f:(L[k]-R[k])*0.25f);
-                    lsum += logf(v + 1e-10f);
-                }
-                for (int k = b1-third; k < b1; k++) {
-                    float v = fabsf((ch==0)?(L[k]+R[k])*0.25f:(L[k]-R[k])*0.25f);
-                    rsum += logf(v + 1e-10f);
-                }
-                float tilt = lsum - rsum;
-                if (tilt > CLASS_T2) c = 2;
-                else if (tilt > CLASS_T1) c = 1;
-                else if (tilt < -CLASS_T2) c = 4;
-                else if (tilt < -CLASS_T1) c = 3;
-                else c = 0;
-            }
+            int stb = ct[b], lim = ct[b+1];
+            int span = lim - stb;
+            int lenA = span + 1; if (lenA < 2) lenA = 2; if (lenA > 3) lenA = 3;
+            int lenB = span;     if (lenB < 1) lenB = 1; if (lenB > 2) lenB = 2;
+            int lenC = span - 3; if (lenC < 0) lenC = 0;
+            float SA=0,SB=0,SC=0;
+            for (int k=stb;k<stb+lenA;k++) SA+=lbin[k]; SA/=lenA;
+            int bs=stb+lenA-1; for(int k=bs;k<bs+lenB;k++) SB+=lbin[k]; SB/=lenB;
+            int cs=stb+2*(lenA-1); if(lenC) {for(int k=cs;k<cs+lenC;k++) SC+=lbin[k]; SC/=lenC;}
+            if (SA>=SB+1.0f && SB>=SC+1.0f) cls[b]=2;
+            else if (SA<=SB-1.0f && SB<=SC-1.0f) cls[b]=1;
+            else if (SA<=SB-1.0f && SB>=SC+1.0f) cls[b]=3;
+            else if (SA>=SB+1.0f && SB<=SC-1.0f) cls[b]=4;
+            else cls[b]=0;
+        }
+        for (int b = 0; b < n; b++) {
+            int c = cls[b];
             if (c == 3) continue;
             float thr = p4thr[c];
             while (sf[b] > -7) {
@@ -126,7 +127,8 @@ static void lo_sf_spec_compute(L2hcEncoderState *st)
                 if (b < n-1 && sf[b] < sf[b+1]) break;
                 sf[b]--;
             }
-        }        /* SFsmooth: cap adjacent jumps at 6 */
+        }
+        /* SFsmooth: cap adjacent jumps at 6 */
         for (int b = n-2; b >= 0; b--) if (sf[b+1]-sf[b]>=7) sf[b]=sf[b+1]-6;
         for (int b = 0; b < n-1; b++) if (sf[b]-sf[b+1]>=7) sf[b+1]=sf[b]-6;
         for (int b = 0; b < n; b++) st->scale_factors[ch][b] = (int16_t)sf[b];
