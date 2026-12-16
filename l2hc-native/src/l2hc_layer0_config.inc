@@ -715,6 +715,9 @@ static const int16_t HUAWEI_SF_96K[2][32] = {
 #ifndef CLEANROOM_FIX_LO_T1_ORACLE_BAND
 #define CLEANROOM_FIX_LO_T1_ORACLE_BAND 1
 #endif
+#ifndef CLEANROOM_FIX_LO_SF_MS
+#define CLEANROOM_FIX_LO_SF_MS 0
+#endif
 
 /* 96k <320k only: use the captured low-rate SF oracle for t1/t3 band tables.
  * Default 1 preserves existing bit-exact research builds.  Set to 0 to dump

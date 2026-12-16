@@ -416,7 +416,15 @@ static void select_band_table_and_compute_sf(L2hcEncoderState *st) {
 #if CLEANROOM_FIX_96K_INJECT_SMOOTH
                     float a = (ch == 1) ? fabsf(HW_SMOOTH_CH1[k]) : fabsf(spec[k]) * 0.5f;
 #else
+#if CLEANROOM_FIX_LO_SF_MS && CLEANROOM_FIX_LO_HEADER && CLEANROOM_FIX_LO_SELTABLE
+                    float a = (st->frame_samples == 960 && st->bitrate_kbps < 320)
+                        ? fabsf(ch == 0
+                            ? (st->mdct_buf[0][k] + st->mdct_buf[1][k]) * 0.25f
+                            : (st->mdct_buf[0][k] - st->mdct_buf[1][k]) * 0.25f)
+                        : fabsf(spec[k]) * 0.5f;
+#else
                     float a = fabsf(spec[k]) * 0.5f;
+#endif
 #endif
                     if (a > pk) pk = a;
                 }
