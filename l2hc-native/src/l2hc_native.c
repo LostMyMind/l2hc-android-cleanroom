@@ -265,6 +265,14 @@
 #ifndef CLEANROOM_FIX_96K_FRAC_GE_STOP
 #define CLEANROOM_FIX_96K_FRAC_GE_STOP 0
 #endif
+/* Exact target frame size for 44.1k/88.2k: Huawei derives frame bytes from
+ * the exact frame duration floor(br_kbps*1000*N/(8*rate)), NOT from an
+ * integer-rounded frame_ms.  At 44100/480 and 88200/960 (10.884 ms) 320k
+ * gives 435 bytes, but the legacy round-to-11ms gives 440 (5 bytes too many).
+ * Guarded to 44100/88200 only; default 0 keeps 48k/96k and default SO intact. */
+#ifndef CLEANROOM_FIX_SR_EXACT_FRAMEBYTES
+#define CLEANROOM_FIX_SR_EXACT_FRAMEBYTES 0
+#endif
 #ifndef CLEANROOM_FIX_96K_SFRET_PERCH
 /* Huawei reservoir SFRET/diff_sf is decided independently per channel;
  * the legacy global st->diff_sf_flag (set to 0 if ANY channel has a delta>6)
@@ -639,6 +647,17 @@ static const int16_t HUAWEI_SF_96K[2][32] = {
 #define CLEANROOM_FIX_48K_QUANTSPEC 0
 #endif
 
+/* 48k residual has/sign decision spectrum scale. Huawei packs the residual
+ * from mdct_buf/2 (s20) while clean's mdct_buf is the 2/N-normalized spectrum
+ * (2x larger). Without the 0.5 the has bit at low-energy bins flips (e.g.
+ * SIG1 F0 ch0 band21 k143 mag=890 vs huawei 445 -> has 1 vs 0), shifting all
+ * following residual bits and the next frame's gain decision. Default 0 keeps
+ * legacy; 48k only. */
+#ifndef CLEANROOM_FIX_48K_RES_HALF
+#define CLEANROOM_FIX_48K_RES_HALF 0
+#endif
+
+
 /*
  * Candidate: quant_scale sign convention. Huawei stores scale=|global_gain|
  * and uses inv_step=2^-scale; clean uses quant_scale=global_gain (signed).
@@ -703,6 +722,43 @@ static const int16_t HUAWEI_SF_96K[2][32] = {
 #endif
 #define L2HC96_PSY_COST_SF(sf) \
     ((sf) > CLEANROOM_FIX_96K_PSY_COST_THR ? (sf) : CLEANROOM_FIX_96K_PSY_COST_THR)
+
+/* Silent-frame pack alignment: Huawei anchors the ch1 CTRL2/gain field at a
+ * fixed word offset = total_words/2 (bit = target_frame_bytes*4 + 3), independent
+ * of how many residual bits ch0 consumed.  On music frames the residual naturally
+ * reaches that point (no-op), but on silence frames clean writes it right after
+ * the short residual (~bit1053), shifting it 68 bytes earlier -> "zizi" noise on
+ * track switches.  Align writer to that anchor before writing the field.  Default
+ * 0 keeps legacy; 96k only. */
+#ifndef CLEANROOM_FIX_96K_SILENCE_ALIGN
+#define CLEANROOM_FIX_96K_SILENCE_ALIGN 0
+#endif
+#define BW_ALIGN(w, target_bit) do { \
+    if ((w)->total_bits < (target_bit)) { \
+        (w)->word_idx = (target_bit) >> 6; \
+        (w)->bits_left = 64 - ((target_bit) & 63); \
+        (w)->total_bits = (target_bit); \
+    } \
+} while (0)
+
+/* Runtime bitrate-dependent psy cost threshold for a single SO that must cover
+ * all three bitrates (320k->0, 640k->-2, 960k->-5).  Huawei PsyCostHook 0x1da18
+ * uses a per-bitrate constant THR.  Compile-time CLEANROOM_FIX_96K_PSY_COST_THR
+ * cannot encode all three in one SO, so when this macro is on, derive THR from
+ * st->bitrate_kbps at runtime.  Default 0 keeps the compile-time path.  96k only. */
+#ifndef CLEANROOM_FIX_96K_PSY_THR_RUNTIME
+#define CLEANROOM_FIX_96K_PSY_THR_RUNTIME 0
+#endif
+#if CLEANROOM_FIX_96K_PSY_THR_RUNTIME
+#define L2HC96_PSY_THR_OF(st) \
+    ((st)->frame_samples == 960 ? \
+        ((st)->bitrate_kbps >= 960 ? -5 : ((st)->bitrate_kbps >= 640 ? -2 : 0)) : \
+        CLEANROOM_FIX_96K_PSY_COST_THR)
+#else
+#define L2HC96_PSY_THR_OF(st) (CLEANROOM_FIX_96K_PSY_COST_THR)
+#endif
+#define L2HC96_PSY_COST_SF_RT(st, sf) \
+    ((sf) > L2HC96_PSY_THR_OF(st) ? (sf) : L2HC96_PSY_THR_OF(st))
 
 /* Bitstream writer matching L2HC 64-bit word format (big-endian WordsToBytes) */
 typedef struct {
@@ -1015,6 +1071,16 @@ int AudioL2hcEncSetParam(void *encoder, const L2hcEncParam *param) {
 
     st->target_frame_bytes = (st->bitrate_kbps * frame_ms) / 8;
     st->target_frame_bits = st->target_frame_bytes * 8;
+#if CLEANROOM_FIX_SR_EXACT_FRAMEBYTES
+    if (st->sample_rate == 44100 || st->sample_rate == 88200) {
+        /* Huawei exact frame duration, integer floor to avoid FP drift:
+         * bytes = floor(bitrate_kbps * 1000 * frame_samples / (8 * sample_rate)). */
+        long long num = (long long)st->bitrate_kbps * 1000LL * st->frame_samples;
+        long long den = 8LL * st->sample_rate;
+        st->target_frame_bytes = (int)(num / den);
+        st->target_frame_bits = st->target_frame_bytes * 8;
+    }
+#endif
 #if CLEANROOM_FIX_96K_JOINT && !CLEANROOM_FIX_96K_JOINT_REALBITS
 #if CLEANROOM_FIX_96K_MULTIRATE
     if (st->frame_samples == 960) st->target_frame_bits = st->bitrate_kbps * frame_ms;
@@ -1101,7 +1167,7 @@ static void select_band_table_and_compute_sf(L2hcEncoderState *st) {
             );
                 if (sf < -8) sf = -8;
                 if (sf > 23) sf = 23;
-                cost += (float)((end - start) * (L2HC96_PSY_COST_SF(sf)));
+                cost += (float)((end - start) * (L2HC96_PSY_COST_SF_RT(st, sf)));
             }
         }
         if (cost < min_cost) {
@@ -1162,7 +1228,7 @@ static void select_band_table_and_compute_sf(L2hcEncoderState *st) {
                     }
                     int sf = (int)ceilf(logf(pk) * 1.4426950408889634f);
                     if (sf < -8) sf = -8; if (sf > 23) sf = 23;
-                    c += (float)((tt[b + 1] - tt[b]) * (L2HC96_PSY_COST_SF(sf)));
+                    c += (float)((tt[b + 1] - tt[b]) * (L2HC96_PSY_COST_SF_RT(st, sf)));
                 }
                 if (c < best_c) { best_c = c; best_ct = t; }
             }
@@ -2932,6 +2998,10 @@ static void pack_frame(L2hcEncoderState *st, L2hcBitWriter *w) {
 #endif
 #if CLEANROOM_FIX_96K_CTRL2DYN
         if (ch == 1 && st->frame_samples == 960) {
+#if CLEANROOM_FIX_96K_SILENCE_ALIGN
+            /* Huawei anchors this field at word = total_words/2; align before writing. */
+            BW_ALIGN(w, st->target_frame_bytes * 4 + 3);
+#endif
 #if CLEANROOM_FIX_96K_EXACT_HW
             /* Huawei 0x21830: one standalone control bit after ch0 residual. */
             bw_write(w, 0, 1);
@@ -3410,6 +3480,13 @@ static void pack_frame(L2hcEncoderState *st, L2hcBitWriter *w) {
 
             const float *spec = st->mdct_buf[ch];
             const int32_t *q = st->q_mdct[ch];
+#if CLEANROOM_FIX_48K_RES_HALF
+            static float res48_spec[L2HC_MAX_FRAME_SAMPLES];
+            if (N == 480) {
+                for (int k = 0; k < N; k++) res48_spec[k] = spec[k] * 0.5f;
+                spec = res48_spec;
+            }
+#endif
 
             if (bd < 1) {
                 int sf = st->scale_factors[ch][band];
