@@ -211,7 +211,18 @@ static inline void compute_fast_mdct(const float *in_2n, float *out_n, int N) {
     }
 }
 
+/* Encoder state.
+ *
+ * Interface alignment (dev refactor): Huawei's L2hcInitOnlyEncoder allocates
+ * typed vector workspaces — Ivec (int), Svec (short), Cvec (complex/float
+ * spectrum), Fvec (float), Dvec (double). Each field below is annotated with
+ * the Huawei container it corresponds to. Field ORDER and TYPES are kept
+ * byte-identical to the pre-refactor baseline on purpose: reordering would
+ * change struct layout / emitted offsets and break the release-SO md5 guard.
+ * These annotations are documentation only (zero codegen impact).
+ */
 typedef struct {
+    /* config/header — Huawei SetParam / InitHeaderParam */
     uint32_t magic;
     uint32_t sample_rate;
     int16_t  bps;
@@ -219,37 +230,40 @@ typedef struct {
     int16_t  frame_samples;
     int16_t  bitrate_kbps;
 
-    int target_frame_bytes;
+    int target_frame_bytes;   /* Ivec: frame budget from rate/N */
     int target_frame_bits;
 
-    /* Overlap-add input history */
+    /* Fvec: overlap-add input history */
     float prev_samples[L2HC_MAX_CHANNELS][L2HC_MAX_FRAME_SAMPLES];
 
-    /* Working buffers */
+    /* Cvec: analysis spectrum + quantized spectrum */
     float mdct_buf[L2HC_MAX_CHANNELS][L2HC_MAX_FRAME_SAMPLES];
     int32_t q_mdct[L2HC_MAX_CHANNELS][L2HC_MAX_FRAME_SAMPLES];
+    /* Svec: signs, scale factors, bit depths, quant scales */
     int16_t q_sign[L2HC_MAX_CHANNELS][L2HC_MAX_FRAME_SAMPLES];
     int16_t scale_factors[L2HC_MAX_CHANNELS][L2HC_NUM_BANDS];
     int16_t bit_depths[L2HC_MAX_CHANNELS][L2HC_NUM_BANDS];
     int16_t quant_scale[L2HC_MAX_CHANNELS][L2HC_NUM_BANDS];
 
 #if CLEANROOM_FIX_96K_SCALESEARCH
-    int ch_scale[L2HC_MAX_CHANNELS];  /* per-channel psy scale (Huawei) */
+    int ch_scale[L2HC_MAX_CHANNELS];  /* Ivec: per-channel psy scale (Huawei) */
 #endif
 #if CLEANROOM_FIX_96K_CHTABLE || CLEANROOM_FIX_96K_HWSF
-    int ch_table[L2HC_MAX_CHANNELS];  /* per-channel band table index */
-    int ch_frac[L2HC_MAX_CHANNELS];   /* per-channel frac for CTRL2 */
+    int ch_table[L2HC_MAX_CHANNELS];  /* Ivec: per-channel band table index */
+    int ch_frac[L2HC_MAX_CHANNELS];   /* Ivec: per-channel frac for CTRL2 */
 #endif
+    /* Ivec: coding decisions (Huawei EncIndex) */
     int ms_flag;
     int global_gain;
     int frac_gain;
     int band_table_idx;
     int diff_sf_flag;
+    /* Ivec: Huffman table indices (Huawei L2hcInitEncIndex) */
     int t1_idx[L2HC_MAX_CHANNELS];
     int t2_idx[L2HC_MAX_CHANNELS];
     int t4_idx[L2HC_MAX_CHANNELS];
 
-    const float *window;
+    const float *window;     /* Fvec: MDCT analysis window */
 } L2hcEncoderState;
 
 #define L2HC_MAGIC 0x49825349
