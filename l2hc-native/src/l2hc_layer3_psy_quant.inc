@@ -54,7 +54,7 @@ static const int16_t LO_PSY1[32] = {
     -1,-1,0,1,1,0,1,-1,0,0,0,-1,-1,-1,-1,1,-1,0,-2,-1,-2,-4,-4,-4,-5,-2,-5,-4};
 
 static int16_t lo_psy_value(int ch, int b) {
-#if CLEANROOM_FIX_LO_T1_ORACLE
+#if CLEANROOM_FIX_LO_T1_ORACLE && CLEANROOM_FIX_LO_ORACLE_PSY
     if (g_lo_t1_oracle_frame >= 0)
         return LO_T1_ORACLE_PSY[ch][g_lo_t1_oracle_frame][b];
 #endif

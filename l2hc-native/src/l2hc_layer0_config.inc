@@ -740,6 +740,13 @@ static const int16_t HUAWEI_SF_96K[2][32] = {
 #define CLEANROOM_FIX_LO_T1_ORACLE 0
 #endif
 
+/* Research switch: use the captured per-frame psy offset array.  When 0 the
+ * general static LO_PSY0/LO_PSY1 tables are used instead.  Default 1 keeps the
+ * established oracle configuration bit-exact; set 0 to measure psy genericity. */
+#ifndef CLEANROOM_FIX_LO_ORACLE_PSY
+#define CLEANROOM_FIX_LO_ORACLE_PSY 1
+#endif
+
 /* Temporary oracle q/sign tables for 96k <320k t1/t3 captures.  Used only to
  * isolate the remaining packing differences; must be replaced by the general
  * pre-demotion BD/QS quantization path before release. */
