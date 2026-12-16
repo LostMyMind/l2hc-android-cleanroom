@@ -773,6 +773,15 @@ static const int16_t HUAWEI_SF_96K[2][32] = {
 #define CLEANROOM_FIX_LO_SF_BOUND_T7 0
 #endif
 
+/* Huawei low-rate SF: GetScaleFactor on raw MS spectrum using the frame's
+ * SELECTED band_table_idx boundaries, then SpecSmooth phase-4 + SFsmooth. */
+#ifndef CLEANROOM_FIX_LO_SF_SPEC
+#define CLEANROOM_FIX_LO_SF_SPEC 0
+#endif
+#ifndef CLEANROOM_FIX_LO_SF_SPEC_MAXBIN
+#define CLEANROOM_FIX_LO_SF_SPEC_MAXBIN 280
+#endif
+
 /* Temporary oracle q/sign tables for 96k <320k t1/t3 captures.  Used only to
  * isolate the remaining packing differences; must be replaced by the general
  * pre-demotion BD/QS quantization path before release. */

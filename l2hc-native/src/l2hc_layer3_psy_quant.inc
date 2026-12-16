@@ -67,6 +67,73 @@ static const int16_t LO_PSY1[32] = {
  *                                                    : avg+0.375*(cur-avg))
  *   psy[b] = original_sf[b] - x[b]
  */
+
+#if CLEANROOM_FIX_LO_SF_SPEC
+/* Huawei low-rate SF from raw MS spectrum using the frame's band_table_idx.
+ * SF = ceil(log2(max|(L+R)*0.25|)) then SpecSmooth phase-4 (repeated
+ * reduction) and SFsmooth (adjacent jumps capped at 6).  Bins>=maxbin zeroed. */
+static void lo_sf_spec_compute(L2hcEncoderState *st)
+{
+    const int n = lo_active_bands(st);
+    const int16_t *ct = &BAND_480_LOW_BR[st->band_table_idx * 33];
+    const float *L = st->mdct_buf[0], *R = st->mdct_buf[1];
+    const int maxbin = CLEANROOM_FIX_LO_SF_SPEC_MAXBIN;
+    for (int ch = 0; ch < st->channels; ch++) {
+        float logpk[32]; int sf[32];
+        for (int b = 0; b < n; b++) {
+            float pk = 1e-10f;
+            for (int k = ct[b]; k < ct[b+1] && k < st->frame_samples && k < maxbin; k++) {
+                float v = (ch == 0) ? (L[k] + R[k]) * 0.25f : (L[k] - R[k]) * 0.25f;
+                float a = fabsf(v);
+                if (a > pk) pk = a;
+            }
+            logpk[b] = logf(pk) * 1.4426950408889634f;
+            int x = (int)ceilf(logpk[b]);
+            if (x < -8) x = -8; if (x > 23) x = 23;
+            sf[b] = x;
+        }
+        /* SpecSmooth phase-4 with class-dependent threshold.  Huawei phase-3
+         * classifies each band by comparing the mean log magnitude of its
+         * first third vs last third (spectral tilt). */
+        static const float p4thr[5] = {0.20f, 0.25f, 0.25f, 0.15f, 0.35f};
+        const float CLASS_T1 = 4.0f, CLASS_T2 = 5.5f;
+        for (int b = 0; b < n; b++) {
+            int c = 0;
+            int b0 = ct[b], b1 = ct[b+1], span = b1 - b0;
+            if (span >= 3) {
+                int third = span / 3; if (third < 1) third = 1;
+                float lsum = 0, rsum = 0;
+                for (int k = b0; k < b0+third; k++) {
+                    float v = fabsf((ch==0)?(L[k]+R[k])*0.25f:(L[k]-R[k])*0.25f);
+                    lsum += logf(v + 1e-10f);
+                }
+                for (int k = b1-third; k < b1; k++) {
+                    float v = fabsf((ch==0)?(L[k]+R[k])*0.25f:(L[k]-R[k])*0.25f);
+                    rsum += logf(v + 1e-10f);
+                }
+                float tilt = lsum - rsum;
+                if (tilt > CLASS_T2) c = 2;
+                else if (tilt > CLASS_T1) c = 1;
+                else if (tilt < -CLASS_T2) c = 4;
+                else if (tilt < -CLASS_T1) c = 3;
+                else c = 0;
+            }
+            if (c == 3) continue;
+            float thr = p4thr[c];
+            while (sf[b] > -7) {
+                float frac = logpk[b] - (float)(sf[b] - 1);
+                if (frac <= 0.0f || frac > thr) break;
+                if (b < n-1 && sf[b] < sf[b+1]) break;
+                sf[b]--;
+            }
+        }        /* SFsmooth: cap adjacent jumps at 6 */
+        for (int b = n-2; b >= 0; b--) if (sf[b+1]-sf[b]>=7) sf[b]=sf[b+1]-6;
+        for (int b = 0; b < n-1; b++) if (sf[b]-sf[b+1]>=7) sf[b+1]=sf[b]-6;
+        for (int b = 0; b < n; b++) st->scale_factors[ch][b] = (int16_t)sf[b];
+    }
+}
+#endif
+
 static void lo_compute_sns_psy(const L2hcEncoderState *st) {
     (void)st;
     const int n = lo_active_bands(st);
@@ -590,6 +657,10 @@ static void select_band_table_and_compute_sf(L2hcEncoderState *st) {
             st->scale_factors[ch][b] = (int16_t)sf;
         }
     }
+#if CLEANROOM_FIX_LO_SF_SPEC && CLEANROOM_FIX_LO_HEADER && CLEANROOM_FIX_LO_SELTABLE
+    if (N == 960 && st->bitrate_kbps < 320)
+        lo_sf_spec_compute(st);
+#endif
 #if CLEANROOM_FIX_LO_SNS_PSY
     if (N == 960 && st->bitrate_kbps < 320) {
         lo_compute_sns_psy(st);
