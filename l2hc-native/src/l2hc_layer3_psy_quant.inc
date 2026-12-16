@@ -1,9 +1,19 @@
+#ifndef CLEANROOM_FIX_LO_BANDTAB
+#define CLEANROOM_FIX_LO_BANDTAB 0
+#endif
+
 static void select_band_table_and_compute_sf(L2hcEncoderState *st) {
     const int N = st->frame_samples;
     const int16_t *band_tables = BAND_480;
     if (N == 960) band_tables = BAND_960;
     else if (N == 240) band_tables = BAND_240;
     else if (N == 120) band_tables = BAND_120;
+#if CLEANROOM_FIX_LO_BANDTAB
+    /* Huawei low bitrate (<320k) selects among 8 half-bandwidth (480-bin)
+     * tables dumped as BAND_480_LOW_BR. Guarded to br<320 and N==960;
+     * default 0 keeps every converged path byte-identical. */
+    if (N == 960 && st->bitrate_kbps < 320) band_tables = BAND_480_LOW_BR;
+#endif
 
     int best_t = 4;
     float min_cost = 1e30f;
@@ -331,7 +341,12 @@ static void quantize_spectrum(L2hcEncoderState *st, int ch) {
     const int16_t *tbl = get_active_band_table(st);
 #if CLEANROOM_FIX_96K_HWSF
     if (N == 960) {
+#if CLEANROOM_FIX_LO_BANDTAB
+        const int16_t *base = (st->bitrate_kbps < 320) ? BAND_480_LOW_BR
+                            : ((st->sample_rate >= 96000) ? BAND_960 : BAND_480);
+#else
         const int16_t *base = (st->sample_rate >= 96000) ? BAND_960 : BAND_480;
+#endif
         tbl = &base[st->ch_table[ch] * 33];
     }
 #endif

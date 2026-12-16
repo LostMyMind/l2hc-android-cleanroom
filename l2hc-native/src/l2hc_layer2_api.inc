@@ -80,7 +80,15 @@ int AudioL2hcEncSetParam(void *encoder, const L2hcEncParam *param) {
     return 0;
 }
 
+#ifndef CLEANROOM_FIX_LO_BANDTAB
+#define CLEANROOM_FIX_LO_BANDTAB 0
+#endif
+
 static inline const int16_t *get_active_band_table(const L2hcEncoderState *st) {
+#if CLEANROOM_FIX_LO_BANDTAB
+    if (st->frame_samples == 960 && st->bitrate_kbps < 320)
+        return &BAND_480_LOW_BR[st->band_table_idx * 33];
+#endif
     if (st->frame_samples == 480) {
         return &BAND_480[st->band_table_idx * 33];
     } else if (st->frame_samples == 960) {
