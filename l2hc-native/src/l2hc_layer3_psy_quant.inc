@@ -945,6 +945,19 @@ static const int16_t *get_ch_band_table(const L2hcEncoderState *st, int ch) {
     return get_active_band_table(st);
 }
 
+#if CLEANROOM_FIX_LO_TIDX_BOUND_CH0
+/* Huawei CountBits* table selection uses the channel-0 coding-table boundary
+ * (common band structure) for both channels, not the per-channel table. */
+static const int16_t *lo_tidx_bound_table(const L2hcEncoderState *st, int ch) {
+    (void)ch;
+#if CLEANROOM_FIX_LO_BANDTAB
+    if (st->frame_samples == 960 && st->bitrate_kbps < 320)
+        return &BAND_480_LOW_BR[st->ch_table[0] * 33];
+#endif
+    return get_ch_band_table(st, ch);
+}
+#endif
+
 #if CLEANROOM_FIX_96K_PACK_SF_BDQS
 static int pack_sf_value(const L2hcEncoderState *st, int ch, int b) {
     if (st->frame_samples == 960)
@@ -962,7 +975,7 @@ static int select_1tup_table(const L2hcEncoderState *st, int ch) {
 #if CLEANROOM_FIX_96K_TBLSELECT && !CLEANROOM_FIX_96K_TIDX_ADAPT
         if (ch == 1) return 3;  /* empirical: Huawei ch1 1tup table (ref tones only) */
 #endif
-        const int16_t *tbl = get_ch_band_table(st, ch);
+        const int16_t *tbl = lo_tidx_bound_table(st, ch);
         const int32_t *q = st->q_mdct[ch];
         int hist[6] = {0,0,0,0,0,0};
         for (int b = 0; b < L2HC_NUM_BANDS; b++) {
@@ -985,7 +998,7 @@ static int select_1tup_table(const L2hcEncoderState *st, int ch) {
     }
 #endif
 #if CLEANROOM_FIX_96K_TIDX_CHTABLE && CLEANROOM_FIX_96K_HWSF
-    const int16_t *tbl = (st->frame_samples == 960) ? get_ch_band_table(st, ch) : get_active_band_table(st);
+    const int16_t *tbl = (st->frame_samples == 960) ? lo_tidx_bound_table(st, ch) : get_active_band_table(st);
 #else
     const int16_t *tbl = get_active_band_table(st);
 #endif
@@ -1025,7 +1038,7 @@ static int select_2tup_table(const L2hcEncoderState *st, int ch) {
 #endif
 #if CLEANROOM_FIX_96K_TBLSELECT
     if (st->frame_samples == 960) {
-        const int16_t *tbl = get_ch_band_table(st, ch);
+        const int16_t *tbl = lo_tidx_bound_table(st, ch);
         const int32_t *q = st->q_mdct[ch];
         int hist[16] = {0};
         for (int b = 0; b < 32; b++) {
@@ -1053,7 +1066,7 @@ static int select_2tup_table(const L2hcEncoderState *st, int ch) {
     }
 #endif
 #if CLEANROOM_FIX_96K_TIDX_CHTABLE && CLEANROOM_FIX_96K_HWSF
-    const int16_t *tbl = (st->frame_samples == 960) ? get_ch_band_table(st, ch) : get_active_band_table(st);
+    const int16_t *tbl = (st->frame_samples == 960) ? lo_tidx_bound_table(st, ch) : get_active_band_table(st);
 #else
     const int16_t *tbl = get_active_band_table(st);
 #endif
@@ -1096,7 +1109,7 @@ static int select_4tup_table(const L2hcEncoderState *st, int ch) {
 #endif
 #if CLEANROOM_FIX_96K_TBLSELECT
     if (st->frame_samples == 960) {
-        const int16_t *tbl = get_ch_band_table(st, ch);
+        const int16_t *tbl = lo_tidx_bound_table(st, ch);
         const int32_t *q = st->q_mdct[ch];
         int hist[16] = {0};
         int acc=0,cnt=0;
@@ -1117,7 +1130,7 @@ static int select_4tup_table(const L2hcEncoderState *st, int ch) {
     }
 #endif
 #if CLEANROOM_FIX_96K_TIDX_CHTABLE && CLEANROOM_FIX_96K_HWSF
-    const int16_t *tbl = (st->frame_samples == 960) ? get_ch_band_table(st, ch) : get_active_band_table(st);
+    const int16_t *tbl = (st->frame_samples == 960) ? lo_tidx_bound_table(st, ch) : get_active_band_table(st);
 #else
     const int16_t *tbl = get_active_band_table(st);
 #endif
