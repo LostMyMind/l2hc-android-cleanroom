@@ -481,7 +481,11 @@ static void select_band_table_and_compute_sf(L2hcEncoderState *st) {
 #else
                 const int16_t *sf_band_tables = band_tables;
 #endif
+#if CLEANROOM_FIX_LO_SF_BOUND_T7
+                const int16_t *ct = &BAND_480_LOW_BR[7 * 33];
+#else
                 const int16_t *ct = &sf_band_tables[st->ch_table[ch] * 33];
+#endif
                 float pk = 1e-10f;
                 int sf_end = ct[b + 1];
 #if CLEANROOM_FIX_LO_SF_ENDM1
@@ -493,9 +497,13 @@ static void select_band_table_and_compute_sf(L2hcEncoderState *st) {
 #else
 #if CLEANROOM_FIX_LO_SF_MS && CLEANROOM_FIX_LO_HEADER && CLEANROOM_FIX_LO_SELTABLE
                     float a = (st->frame_samples == 960 && st->bitrate_kbps < 320)
+#if CLEANROOM_FIX_LO_SF_RAW
+                        ? fabsf(spec[k])
+#else
                         ? fabsf(ch == 0
                             ? (st->mdct_buf[0][k] + st->mdct_buf[1][k]) * 0.25f
                             : (st->mdct_buf[0][k] - st->mdct_buf[1][k]) * 0.25f)
+#endif
                         : fabsf(spec[k]) * 0.5f;
 #else
                     float a = fabsf(spec[k]) * 0.5f;
