@@ -440,7 +440,16 @@ static void pack_frame(L2hcEncoderState *st, L2hcBitWriter *w) {
     bw_write(w, header, 7);
 
     /* 2. Control Flags */
+#ifndef CLEANROOM_FIX_LO_BITRATE_FLAG
+#define CLEANROOM_FIX_LO_BITRATE_FLAG 0
+#endif
+#if CLEANROOM_FIX_LO_BITRATE_FLAG
+    /* Huawei sets low_bitrate_flag=1 for bitrate < 320 kbps (frame byte0 LSb
+     * 0x7f vs 0x7e). Guarded to <320 only; default 0 leaves all converged paths. */
+    bw_write(w, (st->bitrate_kbps < 320) ? 1 : 0, 1);
+#else
     bw_write(w, 0, 1); /* low_bitrate_flag = 0 for >= 320 kbps */
+#endif
 #if CLEANROOM_FIX_96K_CTRL
     if (st->frame_samples == 960) {
         /* Huawei: fold ms_flag into bit4 of the 5-bit gain field */
