@@ -738,16 +738,18 @@ static void pack_frame(L2hcEncoderState *st, L2hcBitWriter *w) {
 #endif
 #if CLEANROOM_FIX_LO_HEADER && CLEANROOM_FIX_LO_SELTABLE
             if (L2HC_IS_LO_RATE(st)) {
-#if CLEANROOM_FIX_LO_T1_ORACLE
+#if CLEANROOM_FIX_LO_T1_ORACLE && CLEANROOM_FIX_LO_T1_ORACLE_TIDX
                 if (g_lo_t1_oracle_frame >= 0) {
                     const int16_t *ti = LO_T1_ORACLE_TIDX[g_lo_t1_oracle_frame];
                     st->t4_idx[ch] = ti[ch * 3 + 0];
                     st->t2_idx[ch] = ti[ch * 3 + 1];
                     st->t1_idx[ch] = ti[ch * 3 + 2];
-                } else
+                }
 #endif
+#if 0 /* low-rate table indices now come from the general q-histogram selectors */
                 if (ch == 0) { st->t4_idx[ch] = 0; st->t2_idx[ch] = 1; st->t1_idx[ch] = 1; }
                 else         { st->t4_idx[ch] = 0; st->t2_idx[ch] = 0; st->t1_idx[ch] = 3; }
+#endif
             }
 #endif
 #if CLEANROOM_FIX_96K_TIDX_FORCE

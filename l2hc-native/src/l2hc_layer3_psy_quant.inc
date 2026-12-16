@@ -1542,6 +1542,24 @@ int g_pack_spec_end[2] = {0, 0};
 #endif
 static void pack_frame(L2hcEncoderState *st, L2hcBitWriter *w);
 
+#if CLEANROOM_FIX_LO_GAIN_AUTO
+static int lo_gain_for_rate(const L2hcEncoderState *st) {
+    if (st->bitrate_kbps <= 96) return 13;
+    if (st->bitrate_kbps <= 144) return 12;
+    if (st->bitrate_kbps <= 192) return 11;
+    if (st->bitrate_kbps <= 256) return 10;
+    return 9;
+}
+static int joint_low_packed_bits(L2hcEncoderState *st) {
+    L2hcBitWriter bw;
+    bw_init(&bw);
+    l2hc_pack_no_pad = 1;
+    pack_frame(st, &bw);
+    l2hc_pack_no_pad = 0;
+    return bw.total_bits;
+}
+#endif
+
 static int joint_exact_bits(L2hcEncoderState *st, int ch) {
     L2hcBitWriter bw;
     bw_init(&bw);
@@ -1733,7 +1751,33 @@ static void joint_scale_frac_search(L2hcEncoderState *st) {
             quantize_spectrum(st, ch);
             fracs[ch] = frac;
         }
-#if CLEANROOM_FIX_LO_T1_ORACLE
+#if CLEANROOM_FIX_LO_GAIN_AUTO && CLEANROOM_FIX_LO_HEADER && CLEANROOM_FIX_LO_SELTABLE
+        if (st->frame_samples == 960 && st->bitrate_kbps < 320) {
+            gain = lo_gain_for_rate(st);
+            const int goal = st->target_frame_bits + CLEANROOM_FIX_LO_SEARCH_MARGIN;
+            for (frac = 0; frac <= 7; frac++) {
+                for (int ch = 0; ch < st->channels; ch++) {
+                    st->ch_scale[ch] = gain;
+                    st->frac_gain = frac;
+                    st->ch_frac[ch] = frac;
+                    set_bdqs_scale(st, ch, gain);
+                    quantize_spectrum(st, ch);
+                    fracs[ch] = frac;
+                }
+                if (joint_low_packed_bits(st) <= goal) break;
+            }
+            if (frac > 7) frac = 7;
+            for (int ch = 0; ch < st->channels; ch++) {
+                st->ch_scale[ch] = gain;
+                st->frac_gain = frac;
+                st->ch_frac[ch] = frac;
+                set_bdqs_scale(st, ch, gain);
+                quantize_spectrum(st, ch);
+                fracs[ch] = frac;
+            }
+        }
+#endif
+#if CLEANROOM_FIX_LO_T1_ORACLE && CLEANROOM_FIX_LO_T1_ORACLE_DECISION
         if (g_lo_t1_oracle_frame >= 0) {
             gain = LO_T1_ORACLE_GAIN[g_lo_t1_oracle_frame];
             frac = LO_T1_ORACLE_FRAC[g_lo_t1_oracle_frame];
@@ -1745,7 +1789,7 @@ static void joint_scale_frac_search(L2hcEncoderState *st) {
 #if CLEANROOM_FIX_LO_FRAC_FORCE >= 0
         frac = CLEANROOM_FIX_LO_FRAC_FORCE;
 #endif
-#if CLEANROOM_FIX_LO_GAIN_FORCE >= 0 || CLEANROOM_FIX_LO_FRAC_FORCE >= 0 || CLEANROOM_FIX_LO_T1_ORACLE
+#if CLEANROOM_FIX_LO_GAIN_FORCE >= 0 || CLEANROOM_FIX_LO_FRAC_FORCE >= 0 || (CLEANROOM_FIX_LO_T1_ORACLE && CLEANROOM_FIX_LO_T1_ORACLE_DECISION)
         for (int ch = 0; ch < st->channels; ch++) {
             st->ch_scale[ch] = gain;
             st->frac_gain = frac;
