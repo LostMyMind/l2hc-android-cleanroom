@@ -700,6 +700,12 @@ static const int16_t HUAWEI_SF_96K[2][32] = {
 #ifndef CLEANROOM_FIX_LO_GAIN_AUTO
 #define CLEANROOM_FIX_LO_GAIN_AUTO 0
 #endif
+#ifndef CLEANROOM_FIX_LO_GAIN_SEARCH
+/* Huawei low-rate gain search: first (gain,frac) with packed bits <= target+33.
+ * Restores scale_factors per trial; explicit best g/f avoids loop off-by-one.
+ * Reverse-engineered 2026-12-17; guarded to N==960 && bitrate<320. */
+#define CLEANROOM_FIX_LO_GAIN_SEARCH 0
+#endif
 #ifndef CLEANROOM_FIX_LO_SEARCH_MARGIN
 #define CLEANROOM_FIX_LO_SEARCH_MARGIN 40
 #endif

@@ -1974,6 +1974,32 @@ static void joint_scale_frac_search(L2hcEncoderState *st) {
         }
 #if CLEANROOM_FIX_LO_GAIN_AUTO && CLEANROOM_FIX_LO_HEADER && CLEANROOM_FIX_LO_SELTABLE
         if (st->frame_samples == 960 && st->bitrate_kbps < 320) {
+#if CLEANROOM_FIX_LO_GAIN_SEARCH
+            /* Huawei low-rate gain search (reverse-engineered 2026-12-17):
+             * pick first (gain,frac) with joint_low_packed_bits <= target+33,
+             * gain ascending then frac ascending. Restore scale_factors before
+             * each trial (quantize_spectrum demotes SF in place), and use
+             * explicit best g/f to avoid a for-loop increment off-by-one.
+             * Verified: t1->(13,3) keeps 0/960; t3->(9,0) aligns header+SF. */
+            {
+                const int gg_goal = st->target_frame_bits + 33;
+                int16_t sv_sf[L2HC_MAX_CHANNELS][L2HC_NUM_BANDS];
+                memcpy(sv_sf, st->scale_factors, sizeof(sv_sf));
+                int bg = 20, bf = 7, done = 0;
+                for (int g = 6; g <= 20 && !done; g++) {
+                    for (int f = 0; f <= 7; f++) {
+                        memcpy(st->scale_factors, sv_sf, sizeof(sv_sf));
+                        for (int ch = 0; ch < st->channels; ch++) {
+                            st->ch_scale[ch] = g; st->frac_gain = f; st->ch_frac[ch] = f;
+                            set_bdqs_scale(st, ch, g); quantize_spectrum(st, ch);
+                        }
+                        if (joint_low_packed_bits(st) <= gg_goal) { bg = g; bf = f; done = 1; break; }
+                    }
+                }
+                memcpy(st->scale_factors, sv_sf, sizeof(sv_sf));
+                gain = bg; frac = bf;
+            }
+#else
             gain = lo_gain_for_rate(st);
             const int goal = st->target_frame_bits + CLEANROOM_FIX_LO_SEARCH_MARGIN;
             for (frac = 0; frac <= 7; frac++) {
@@ -1988,6 +2014,7 @@ static void joint_scale_frac_search(L2hcEncoderState *st) {
                 if (joint_low_packed_bits(st) <= goal) break;
             }
             if (frac > 7) frac = 7;
+#endif
             for (int ch = 0; ch < st->channels; ch++) {
                 st->ch_scale[ch] = gain;
                 st->frac_gain = frac;
