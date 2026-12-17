@@ -83,9 +83,8 @@ static void lo_sf_spec_compute(L2hcEncoderState *st)
         for (int b = 0; b < n; b++) {
             float pk = 1e-10f;
             for (int k = ct[b]; k < ct[b+1] && k < st->frame_samples && k < maxbin; k++) {
-                float v = (ch == 0) ? (L[k] + R[k]) * 0.25f : (L[k] - R[k]) * 0.25f;
-                float a = fabsf(v);
-                if (a > pk) pk = a;
+                float vv = (ch==0)?(L[k]+R[k])*0.25f:(L[k]-R[k])*0.25f;
+                if (fabsf(vv) > pk) pk = fabsf(vv);
             }
             logpk[b] = logf(pk) * 1.4426950408889634f;
             int x = (int)ceilf(logpk[b]);
@@ -96,41 +95,63 @@ static void lo_sf_spec_compute(L2hcEncoderState *st)
          * windows, means compared with +/-1.0 (verified 28/28 vs Huawei). */
         static const float p4thr[5] = {0.20f, 0.25f, 0.25f, 0.15f, 0.35f};
         float lbin[L2HC_MAX_FRAME_SAMPLES];
-        for (int k = 0; k < st->frame_samples && k < CLEANROOM_FIX_LO_SF_SPEC_MAXBIN; k++) {
-            float v = fabsf((ch==0)?(L[k]+R[k])*0.25f:(L[k]-R[k])*0.25f);
-            lbin[k] = logf(v + 1e-20f) * 1.4426950408889634f;
+        for (int k = 0; k < st->frame_samples; k++) {
+            float v = 0.0f;
+            if (k < CLEANROOM_FIX_LO_SF_SPEC_MAXBIN)
+                v = fabsf((ch==0)?(L[k]+R[k])*0.25f:(L[k]-R[k])*0.25f);
+            lbin[k] = logf((k < CLEANROOM_FIX_LO_SF_SPEC_MAXBIN ? v + 1e-20f : 1e-10f)) * 1.4426950408889634f;
         }
         int cls[32];
         for (int b = 0; b < n; b++) {
-            int stb = ct[b], lim = ct[b+1];
-            int span = lim - stb;
-            int lenA = span + 1; if (lenA < 2) lenA = 2; if (lenA > 3) lenA = 3;
-            int lenB = span;     if (lenB < 1) lenB = 1; if (lenB > 2) lenB = 2;
-            int lenC = span - 3; if (lenC < 0) lenC = 0;
-            float SA=0,SB=0,SC=0;
-            for (int k=stb;k<stb+lenA;k++) SA+=lbin[k]; SA/=lenA;
-            int bs=stb+lenA-1; for(int k=bs;k<bs+lenB;k++) SB+=lbin[k]; SB/=lenB;
-            int cs=stb+2*(lenA-1); if(lenC) {for(int k=cs;k<cs+lenC;k++) SC+=lbin[k]; SC/=lenC;}
+            int start = ct[b], lim = ct[b+1] - 1; /* Huawei uses closed [start,lim] */
+            int span = lim - start;
+            int sp1 = start + 1 + (span + 1) / 3;
+            int sp2 = start + 1 + (2*span + 2) / 3;
+            if (sp1 > lim+1) sp1 = lim+1;
+            if (sp2 > lim+1) sp2 = lim+1;
+            float SA=0, SB=0, SC=0;
+            for (int k=start;k<=sp1 && k<st->frame_samples;k++) SA+=lbin[k];
+            SA /= (sp1 - start + 1);
+            for (int k=sp1;k<=sp2 && k<st->frame_samples;k++) SB+=lbin[k];
+            SB /= (sp2 - sp1 + 1);
+            int denC = lim - sp2 + 1;
+            if (denC > 0) {
+                for (int k=sp2;k<=lim && k<st->frame_samples;k++) SC+=lbin[k];
+                SC /= denC;
+            }
             if (SA>=SB+1.0f && SB>=SC+1.0f) cls[b]=2;
             else if (SA<=SB-1.0f && SB<=SC-1.0f) cls[b]=1;
             else if (SA<=SB-1.0f && SB>=SC+1.0f) cls[b]=3;
             else if (SA>=SB+1.0f && SB<=SC-1.0f) cls[b]=4;
             else cls[b]=0;
         }
+        /* phase-4a (0x1e4d4): unconditional 0<MAXLOG-(sf-1)<=0.15 -> sf-- */
         for (int b = 0; b < n; b++) {
+            float frac = logpk[b] - (float)(sf[b] - 1);
+            if (frac > 0.0f && frac <= 0.15f && sf[b] > -7) sf[b]--;
+        }
+        /* phase-4b (0x1e58c): class-dependent threshold + neighbour rule */
+        for (int bi = n-1; bi >= 0; bi--) {
+            int b = bi;
             int c = cls[b];
             if (c == 3) continue;
             float thr = p4thr[c];
-            while (sf[b] > -7) {
-                float frac = logpk[b] - (float)(sf[b] - 1);
-                if (frac <= 0.0f || frac > thr) break;
-                if (b < n-1 && sf[b] < sf[b+1]) break;
-                sf[b]--;
-            }
+            float frac = logpk[b] - (float)(sf[b] - 1);
+            if (frac <= 0.0f || frac > thr) continue;
+            if (b > 0 && sf[b] > sf[b-1]) continue;
+            if (b < n-1 && sf[b] > sf[b+1]) continue;
+            sf[b] = sf[b] > -7 ? sf[b]-1 : -8;
         }
-        /* SFsmooth: cap adjacent jumps at 6 */
-        for (int b = n-2; b >= 0; b--) if (sf[b+1]-sf[b]>=7) sf[b]=sf[b+1]-6;
-        for (int b = 0; b < n-1; b++) if (sf[b]-sf[b+1]>=7) sf[b+1]=sf[b]-6;
+        /* SFsmooth (0x1ded8): repeat passes until stable; raise valleys so that
+         * adjacent SF jumps are <=6 in both directions. */
+        for (int pass = 0; pass < 32; pass++) {
+            int changed = 0;
+            for (int b = 0; b < n-1; b++)
+                if (sf[b+1] - sf[b] >= 7) { sf[b] = sf[b+1] - 6; changed = 1; }
+            for (int b = n-1; b > 0; b--)
+                if (sf[b-1] - sf[b] >= 7) { sf[b] = sf[b-1] - 6; changed = 1; }
+            if (!changed) break;
+        }
         for (int b = 0; b < n; b++) st->scale_factors[ch][b] = (int16_t)sf[b];
     }
 }
