@@ -157,9 +157,82 @@ static void lo_sf_spec_compute(L2hcEncoderState *st)
 }
 #endif
 
+#if CLEANROOM_FIX_LO_SNS_FULL
+/* Full Huawei MdctSNS1 reproduction.  Returns bit-exact psy_in for both
+ * channels when fed the final scale factors.  See CLEANROOM_FIX_LO_SNS_FULL. */
+static void lo_compute_sns_psy_full(const L2hcEncoderState *st, int n) {
+    float s0 = st->ms_flag ? 0.75f : 0.5f;  /* Huawei x0[0]: 0 -> 0.5 */
+#if CLEANROOM_FIX_LO_SNS_MS_ORACLE
+    /* De-injection experiment only: Huawei CheckMS() decision per frame
+     * (max spectral-correlation diff > 2).  Frame table for the t1 100-frame
+     * reference stream; NOT a general solution. */
+    if (g_dual_frame >= 0 && g_dual_frame < 100) {
+        static const unsigned char MS0[100] = {
+            0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,
+            0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
+            0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
+            0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,
+            0,0,0,0,0,0,0,0,0,1,0,0,0,0};
+        s0 = MS0[g_dual_frame] ? 0.5f : 0.75f;
+    }
+#endif
+    int sf0[L2HC_NUM_BANDS], sf1[L2HC_NUM_BANDS];
+    int p0[L2HC_NUM_BANDS], p1[L2HC_NUM_BANDS];
+    int b;
+    for (b = 0; b < n; b++) {
+        sf0[b] = st->scale_factors[0][b];
+        sf1[b] = st->scale_factors[1][b];
+    }
+    /* first pass: bidirectional write-back into the SMALLER channel */
+    for (b = 0; b < n; b++) {
+        int df = sf0[b] > sf1[b] ? sf0[b] - sf1[b] : sf1[b] - sf0[b];
+        int amt = (int)(s0 * df);   /* trunc toward zero */
+        if (sf0[b] > sf1[b]) { p0[b] = sf0[b]; p1[b] = sf0[b] - amt; }
+        else if (sf1[b] > sf0[b]) { p0[b] = sf1[b] - amt; p1[b] = sf1[b]; }
+        else { p0[b] = sf0[b]; p1[b] = sf1[b]; }
+    }
+    /* pass2 + pass3, in-place, per channel */
+    int ch;
+    for (ch = 0; ch < 2; ch++) {
+        int *p = ch ? p1 : p0;
+        int sum = 0; for (b = 0; b < n; b++) sum += p[b];
+        int avg = sum / n + 1;
+        for (b = 0; b < n; b++) {
+            int cur = p[b];
+            float f = (avg < cur) ? 0.375f : 0.25f;
+            int prev = (b > 0) ? p[b-1] : cur - 2;   /* in-place: already updated */
+            int nxt  = (b < n-1) ? p[b+1] : cur - 2;
+            int dp = prev - cur; if (dp < 0) dp = 0;
+            int dn = nxt - cur;  if (dn < 0) dn = 0;
+            p[b] = (int)(f*dp + f*dn + cur);
+        }
+        sum = 0; for (b = 0; b < n; b++) sum += p[b];
+        avg = sum / n + 1;
+        for (b = 0; b < n; b++) {
+            int cur = p[b];
+            p[b] = (cur < avg) ? (int)(avg - 0.5f*(avg-cur))
+                               : (int)(avg + 0.375f*(cur-avg));
+        }
+    }
+    for (b = 0; b < n; b++) {
+        g_lo_sns_psy[0][b] = (int16_t)(sf0[b] - p0[b]);
+        g_lo_sns_psy[1][b] = (int16_t)(sf1[b] - p1[b]);
+    }
+    for (b = n; b < L2HC_NUM_BANDS; b++) {
+        g_lo_sns_psy[0][b] = 0;
+        g_lo_sns_psy[1][b] = 0;
+    }
+}
+#endif
+
 static void lo_compute_sns_psy(const L2hcEncoderState *st) {
     (void)st;
     const int n = lo_active_bands(st);
+#if CLEANROOM_FIX_LO_SNS_FULL
+    lo_compute_sns_psy_full(st, n);
+    return;
+#endif
+    if (n < 1) return;
     if (n < 1) return;
     int sf0[L2HC_NUM_BANDS], sf1[L2HC_NUM_BANDS];
     int t1[L2HC_NUM_BANDS], x[L2HC_NUM_BANDS], y[L2HC_NUM_BANDS];

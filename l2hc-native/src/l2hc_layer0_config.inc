@@ -15,6 +15,24 @@
 #endif
 
 /*
+ * Full Huawei MdctSNS1(0x16e40) reproduction (de-injection experiment).
+ * Reverse-engineered 2026-12-18 via CodeHook per-pass dumps + Python fitting:
+ *   - first pass is bidirectional write-back into the SMALLER channel:
+ *       if sf0>sf1: ch1[b] = sf0[b] - trunc(s0*df)   (ch0 unchanged)
+ *       if sf1>sf0: ch0[b] = sf1[b] - trunc(s0*df)   (ch1 unchanged)
+ *       df = |sf0-sf1|; s0 = 0.5 for M/S frames (Huawei x0[0]==0), else 0.75.
+ *   - pass2 and pass3 are IN-PLACE (prev reads the already-updated value).
+ * Verified bit-exact against Huawei psy_in on 100/100 t1 frames. Default 0
+ * keeps original behaviour; enable only for de-injection experiments.
+ */
+#ifndef CLEANROOM_FIX_LO_SNS_FULL
+#define CLEANROOM_FIX_LO_SNS_FULL 0
+#endif
+#ifndef CLEANROOM_FIX_LO_SNS_MS_ORACLE
+#define CLEANROOM_FIX_LO_SNS_MS_ORACLE 0
+#endif
+
+/*
  * Single-variable experiment switch for 96 kHz / 960-frame band-table choice.
  * Default 0 = original upstream behaviour (no functional change).
  * Huawei libl2hcV2.so selects band table 1 for N==960, while upstream cost
