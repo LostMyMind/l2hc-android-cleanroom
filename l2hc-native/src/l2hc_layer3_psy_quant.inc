@@ -176,6 +176,30 @@ static void lo_compute_sns_psy_full(const L2hcEncoderState *st, int n) {
         s0 = MS0[g_dual_frame] ? 0.5f : 0.75f;
     }
 #endif
+#if CLEANROOM_FIX_LO_SNS_MS_AUTO
+    /* Huawei CheckMS(0x1dbb8) self-production: the M/S decision is
+     * |raw_sf0[b] - raw_sf1[b]| > 2 in high bands (b>=18), where raw_sf is
+     * ceil(log2(peak*0.5)) on the ORIGINAL mdct spectrum (before SF demotion).
+     * Verified 100/100 vs Huawei CheckMS return on the t1 test stream. */
+    {
+        const int16_t *tbl = BAND_480_LOW_BR + st->band_table_idx * 33;
+        int ms = 0;
+        for (int b = 18; b < n && !ms; b++) {
+            float p0 = 1e-12f, p1 = 1e-12f;
+            for (int k = tbl[b]; k < tbl[b + 1] && k < st->frame_samples; k++) {
+                float a0 = fabsf(st->mdct_buf[0][k]) * 0.5f;
+                float a1 = fabsf(st->mdct_buf[1][k]) * 0.5f;
+                if (a0 > p0) p0 = a0;
+                if (a1 > p1) p1 = a1;
+            }
+            int s0b = (int)ceilf(logf(p0) * 1.4426950408889634f);
+            int s1b = (int)ceilf(logf(p1) * 1.4426950408889634f);
+            int df = s0b - s1b; if (df < 0) df = -df;
+            if (df > 2) ms = 1;
+        }
+        s0 = ms ? 0.5f : 0.75f;
+    }
+#endif
     int sf0[L2HC_NUM_BANDS], sf1[L2HC_NUM_BANDS];
     int p0[L2HC_NUM_BANDS], p1[L2HC_NUM_BANDS];
     int b;

@@ -31,6 +31,10 @@
 #ifndef CLEANROOM_FIX_LO_SNS_MS_ORACLE
 #define CLEANROOM_FIX_LO_SNS_MS_ORACLE 0
 #endif
+/* Self-produced Huawei CheckMS() M/S decision (generic, no frame table). */
+#ifndef CLEANROOM_FIX_LO_SNS_MS_AUTO
+#define CLEANROOM_FIX_LO_SNS_MS_AUTO 0
+#endif
 
 /*
  * Single-variable experiment switch for 96 kHz / 960-frame band-table choice.
