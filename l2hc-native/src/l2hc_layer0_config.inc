@@ -710,6 +710,18 @@ static const int16_t HUAWEI_SF_96K[2][32] = {
 #ifndef CLEANROOM_FIX_LO_FRAC_FORCE
 #define CLEANROOM_FIX_LO_FRAC_FORCE -1
 #endif
+/* 96k <320k only: Huawei CountBitsRough/CountBitsExact share the channel-0
+ * coding-table boundary for both channels, and the stereo reservoir head is
+ * added once per frame (not once per channel).  Guarded default-0 so the
+ * converged release byte stream is unchanged. */
+#ifndef CLEANROOM_FIX_LO_BITCOST_ALIGN
+#define CLEANROOM_FIX_LO_BITCOST_ALIGN 0
+#endif
+/* 96k <320k only: two-stage gain/frac search using aligned rough/exact
+ * bit-cost metrics.  Still experimental; default-0 keeps the proven search. */
+#ifndef CLEANROOM_FIX_LO_GAIN_2PHASE
+#define CLEANROOM_FIX_LO_GAIN_2PHASE 0
+#endif
 
 /* 96k <320k only: replace the legacy high-to-low frac demotion with the
  * weighted reservoir allocator reverse engineered from Huawei 0x17840.
