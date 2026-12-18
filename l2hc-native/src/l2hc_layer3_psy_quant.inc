@@ -163,15 +163,24 @@ static void lo_compute_sns_psy(const L2hcEncoderState *st) {
     if (n < 1) return;
     int sf0[L2HC_NUM_BANDS], sf1[L2HC_NUM_BANDS];
     int t1[L2HC_NUM_BANDS], x[L2HC_NUM_BANDS], y[L2HC_NUM_BANDS];
+#if CLEANROOM_FIX_LO_SNS_CH0_MAX
+    int mx[L2HC_NUM_BANDS];  /* Huawei MdctSNS1 ch0 first pass: sf0 + (sf1>sf0) */
+#endif
     int ch, b;
     for (b = 0; b < n; b++) {
         sf0[b] = st->scale_factors[0][b];
         sf1[b] = st->scale_factors[1][b];
     }
     for (b = 0; b < n; b++) {
-        int mx = sf0[b] > sf1[b] ? sf0[b] : sf1[b];
+        int mxv = sf0[b] > sf1[b] ? sf0[b] : sf1[b];
         int df = sf0[b] > sf1[b] ? sf0[b] - sf1[b] : sf1[b] - sf0[b];
-        t1[b] = mx - (int)(0.75f * df);   /* trunc toward zero */
+        t1[b] = mxv - (int)(0.75f * df);   /* trunc toward zero */
+#if CLEANROOM_FIX_LO_SNS_CH0_MAX
+        /* Reverse-engineered Huawei MdctSNS1(0x16e40) first pass for ch0:
+         * P1[b] = sf0[b] + (sf1[b] > sf0[b] ? 1 : 0).  Verified bit-exact
+         * against Huawei psy_in dump on 95/100 frames (remaining 5 are M/S). */
+        mx[b] = sf0[b] + (sf1[b] > sf0[b] ? 1 : 0);
+#endif
     }
     /* smooth pass for one channel, result in y[] */
 #define LO_SNS_SMOOTH(src) do { \
@@ -195,7 +204,11 @@ static void lo_compute_sns_psy(const L2hcEncoderState *st) {
             y[b] = (int)d; \
           } } \
     } while (0)
+#if CLEANROOM_FIX_LO_SNS_CH0_MAX
+    LO_SNS_SMOOTH(mx);
+#else
     LO_SNS_SMOOTH(sf0);
+#endif
     for (b = 0; b < n; b++) {
         g_lo_sns_psy[0][b] = (int16_t)(sf0[b] - y[b]);
         g_lo_sns_psy[1][b] = 0;

@@ -4,6 +4,17 @@
 #define L2HC_NUM_BANDS 32
 
 /*
+ * Low-rate psy SNS first pass (Huawei MdctSNS1 0x16e40) for ch0.
+ * Huawei ch0 smooth input = sf0[b] + (sf1[b] > sf0[b] ? 1 : 0), while the
+ * upstream clean-room path smooths sf0 directly. Reverse-engineered and
+ * verified bit-exact against Huawei psy_in on 95/100 t1 frames. Default 0
+ * keeps the original behaviour; enable only for de-injection experiments.
+ */
+#ifndef CLEANROOM_FIX_LO_SNS_CH0_MAX
+#define CLEANROOM_FIX_LO_SNS_CH0_MAX 0
+#endif
+
+/*
  * Single-variable experiment switch for 96 kHz / 960-frame band-table choice.
  * Default 0 = original upstream behaviour (no functional change).
  * Huawei libl2hcV2.so selects band table 1 for N==960, while upstream cost
