@@ -839,6 +839,15 @@ static const int16_t HUAWEI_SF_96K[2][32] = {
 #ifndef CLEANROOM_FIX_LO_SF_SPEC_MAXBIN
 #define CLEANROOM_FIX_LO_SF_SPEC_MAXBIN 280
 #endif
+#ifndef CLEANROOM_FIX_LO_SF_MSSPEC
+#define CLEANROOM_FIX_LO_SF_MSSPEC 0
+#endif
+#ifndef CLEANROOM_FIX_LO_BIN280_QUANT
+#define CLEANROOM_FIX_LO_BIN280_QUANT 0
+#endif
+#ifndef CLEANROOM_FIX_LO_MS_QUANT
+#define CLEANROOM_FIX_LO_MS_QUANT 0
+#endif
 
 /* Temporary oracle q/sign tables for 96k <320k t1/t3 captures.  Used only to
  * isolate the remaining packing differences; must be replaced by the general

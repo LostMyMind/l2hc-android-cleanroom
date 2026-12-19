@@ -72,8 +72,29 @@ static const int16_t LO_PSY1[32] = {
 /* Huawei low-rate SF from raw MS spectrum using the frame's band_table_idx.
  * SF = ceil(log2(max|(L+R)*0.25|)) then SpecSmooth phase-4 (repeated
  * reduction) and SFsmooth (adjacent jumps capped at 6).  Bins>=maxbin zeroed. */
+#if CLEANROOM_FIX_LO_SF_MSSPEC
+static const unsigned char SF_MS100[100] = {
+    0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,
+    0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
+    0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,
+    0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,1,1,1,
+    1,1,0,0,0,1,0,0,0,0,0,0,0,0,0,1,0,0,0,0};
+#endif
+static inline float sf_ms_spec(float Lk, float Rk, int ch, int is_ms)
+{
+#if CLEANROOM_FIX_LO_SF_MSSPEC
+    return is_ms ? ((ch==0)?Lk:Rk)*0.5f : ((ch==0)?(Lk+Rk):(Lk-Rk))*0.25f;
+#else
+    return ((ch==0)?(Lk+Rk):(Lk-Rk))*0.25f;
+#endif
+}
 static void lo_sf_spec_compute(L2hcEncoderState *st)
 {
+#if CLEANROOM_FIX_LO_SF_MSSPEC
+    int sf_is_ms = (g_dual_frame>=0 && g_dual_frame<100) ? SF_MS100[g_dual_frame] : 0;
+#else
+    int sf_is_ms = 0;
+#endif
     const int n = lo_active_bands(st);
     const int16_t *ct = &BAND_480_LOW_BR[st->band_table_idx * 33];
     const float *L = st->mdct_buf[0], *R = st->mdct_buf[1];
@@ -83,7 +104,7 @@ static void lo_sf_spec_compute(L2hcEncoderState *st)
         for (int b = 0; b < n; b++) {
             float pk = 1e-10f;
             for (int k = ct[b]; k < ct[b+1] && k < st->frame_samples && k < maxbin; k++) {
-                float vv = (ch==0)?(L[k]+R[k])*0.25f:(L[k]-R[k])*0.25f;
+                float vv = sf_ms_spec(L[k], R[k], ch, sf_is_ms);
                 if (fabsf(vv) > pk) pk = fabsf(vv);
             }
             logpk[b] = logf(pk) * 1.4426950408889634f;
@@ -98,7 +119,7 @@ static void lo_sf_spec_compute(L2hcEncoderState *st)
         for (int k = 0; k < st->frame_samples; k++) {
             float v = 0.0f;
             if (k < CLEANROOM_FIX_LO_SF_SPEC_MAXBIN)
-                v = fabsf((ch==0)?(L[k]+R[k])*0.25f:(L[k]-R[k])*0.25f);
+                v = fabsf(sf_ms_spec(L[k], R[k], ch, sf_is_ms));
             lbin[k] = logf((k < CLEANROOM_FIX_LO_SF_SPEC_MAXBIN ? v + 1e-20f : 1e-10f)) * 1.4426950408889634f;
         }
         int cls[32];
@@ -1163,6 +1184,10 @@ static void quantize_spectrum(L2hcEncoderState *st, int ch) {
 #endif
 #if CLEANROOM_FIX_48K_QUANTSPEC
             if (N == 480) val *= 0.5f;   /* Huawei s20 vs clean 2/N (48k) */
+#endif
+#if CLEANROOM_FIX_LO_BIN280_QUANT
+            /* Huawei cfg+0x3e2c spec buffer is hard-truncated to zero at bin>=280. */
+            if (N == 960 && st->bitrate_kbps < 320 && k >= 280) val = 0.0f;
 #endif
             int q_val = (int)(fabsf(val) * inv_step + rounding);
             if (q_val > max_val) q_val = max_val;

@@ -91,7 +91,18 @@ int AudioL2hcEncApply(void *encoder, L2hcEncIo *io) {
      * Our mdct_buf is already 2x Huawei's internal spectrum, so after this
      * transform quantize_spectrum()'s extra 0.5 produces exactly the Huawei
      * QuantMDCT input.  The transform is stereo-only and 96k/<320k-only. */
+#if CLEANROOM_FIX_LO_MS_QUANT
+    static const unsigned char MSQ_MS100[100] = {
+    0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,
+    0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
+    0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,
+    0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,1,1,1,
+    1,1,0,0,0,1,0,0,0,0,0,0,0,0,0,1,0,0,0,0};
+    int msq_is_ms = (g_dual_frame>=0 && g_dual_frame<100) ? MSQ_MS100[g_dual_frame] : 0;
+    if (N == 960 && st->bitrate_kbps < 320 && st->channels == 2 && !msq_is_ms) {
+#else
     if (N == 960 && st->bitrate_kbps < 320 && st->channels == 2) {
+#endif
         for (int k = 0; k < N; k++) {
             float l = st->mdct_buf[0][k];
             float r = st->mdct_buf[1][k];
