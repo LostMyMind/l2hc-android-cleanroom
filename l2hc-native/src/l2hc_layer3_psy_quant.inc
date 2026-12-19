@@ -2111,6 +2111,60 @@ static void joint_scale_frac_search(L2hcEncoderState *st) {
         }
 #if CLEANROOM_FIX_LO_GAIN_AUTO && CLEANROOM_FIX_LO_HEADER && CLEANROOM_FIX_LO_SELTABLE
         if (st->frame_samples == 960 && st->bitrate_kbps < 320) {
+#if CLEANROOM_FIX_LO_GAIN_HWSTATE
+            /* Faithful reproduction of Huawei EncodeMDCT 0x20200-0x205c8:
+             * stage A binary-searches gain on the joint rough-bit count, then
+             * demotes frac until rough >= goal; stage B refines frac on exact
+             * bits.  Both metrics are pure residual counts plus one reservoir
+             * head.  Guarded default-0 so the proven heuristic search stays. */
+            {
+                const int goal = joint_exact_goal(st, 0);
+                const int head = huawei_lo_reservoir_head(st);
+                int gg = 23, ff = 0, step = 32;
+                for (;;) {
+                    if (step == 0) {
+                        /* 0x20208: frac==0 first demotes gain once. */
+                        if (ff == 0) {
+                            gg--; if (gg < -8) { gg = -8; break; }
+                        }
+                        ff = (ff + 7) & 7;
+                    }
+                    int rough = joint_rough_bits(st, 0, gg, ff)
+                              + ((st->channels > 1) ? joint_rough_bits(st, 1, gg, ff) : 0)
+                              - head;
+                    if (step != 0) {
+                        int half = step >> 1;
+                        if (rough > goal) {
+                            gg += half; if (gg > 23) gg = 23;
+                            if (half == 0) break;
+                        } else if (rough == goal) {
+                            break;
+                        } else {
+                            gg -= half; if (gg < -8) gg = -8;
+                            if (gg > -8) { step = half; continue; }
+                            if (half != 0 || ff != 0) { step = half; continue; }
+                            break;
+                        }
+                        step = half;
+                    } else {
+                        if (rough >= goal) break;
+                    }
+                }
+                for (;;) {
+                    for (int ch = 0; ch < st->channels; ch++) {
+                        st->ch_scale[ch] = gg; st->frac_gain = ff; st->ch_frac[ch] = ff;
+                        set_bdqs_scale(st, ch, gg); quantize_spectrum(st, ch);
+                    }
+                    int exact = head + huawei_exact_spec_bits(st, 0)
+                              + ((st->channels > 1) ? huawei_exact_spec_bits(st, 1) : 0);
+                    if (gg == 23 || exact <= goal) break;
+                    if (ff == 7) { ff = 0; gg++; } else ff++;
+                    if (gg > 23) { gg = 23; ff = 7; break; }
+                }
+                gain = gg; frac = ff;
+            }
+#endif
+#if !CLEANROOM_FIX_LO_GAIN_HWSTATE
 #if CLEANROOM_FIX_LO_GAIN_SEARCH
             /* Huawei low-rate gain search (reverse-engineered 2026-12-17):
              * pick first (gain,frac) with joint_low_packed_bits <= target+33,
@@ -2184,6 +2238,7 @@ static void joint_scale_frac_search(L2hcEncoderState *st) {
                 if (joint_low_packed_bits(st) <= goal) break;
             }
             if (frac > 7) frac = 7;
+#endif
 #endif
             for (int ch = 0; ch < st->channels; ch++) {
                 st->ch_scale[ch] = gain;

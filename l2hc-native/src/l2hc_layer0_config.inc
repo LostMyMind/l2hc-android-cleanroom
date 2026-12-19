@@ -722,6 +722,13 @@ static const int16_t HUAWEI_SF_96K[2][32] = {
 #ifndef CLEANROOM_FIX_LO_GAIN_2PHASE
 #define CLEANROOM_FIX_LO_GAIN_2PHASE 0
 #endif
+/* 96k <320k only: faithful two-stage gain/frac state machine reverse
+ * engineered from Huawei EncodeMDCT 0x20200-0x205c8 (joint rough binary
+ * search + frac demotion, then exact-bit frac refinement).  Experimental;
+ * default-0 keeps the proven heuristic search. */
+#ifndef CLEANROOM_FIX_LO_GAIN_HWSTATE
+#define CLEANROOM_FIX_LO_GAIN_HWSTATE 0
+#endif
 
 /* 96k <320k only: replace the legacy high-to-low frac demotion with the
  * weighted reservoir allocator reverse engineered from Huawei 0x17840.
