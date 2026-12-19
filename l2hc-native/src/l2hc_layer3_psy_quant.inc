@@ -386,7 +386,13 @@ static int lo_dem_updated_weight(const int16_t *sf, const int16_t *bd,
     (void)widths;
     int p = sf[b];
     int prev = (b == 0) ? p - 1 : sf[b - 1];
+#if CLEANROOM_FIX_LO_DEM_NEXT
+    /* Huawei 0x17ac8-0x17adc: the exceptional next=p-1 applies only to the
+     * last band; the old b==flag case wrongly demotes band1 once more. */
+    int next = (b == n - 1) ? p - 1 : sf[b + 1];
+#else
     int next = (b == n - 1 || b == flag) ? p - 1 : sf[b + 1];
+#endif
     int val = -6 * bd[b] + lo_dem_term(p) + 4 * (2 * p - prev - next);
     return (bd[b] + 2) * val;
 }

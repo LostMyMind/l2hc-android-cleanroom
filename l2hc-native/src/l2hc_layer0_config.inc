@@ -848,6 +848,13 @@ static const int16_t HUAWEI_SF_96K[2][32] = {
 #ifndef CLEANROOM_FIX_LO_MS_QUANT
 #define CLEANROOM_FIX_LO_MS_QUANT 0
 #endif
+/* Huawei UpdatePsyQuantScaleQuater weight update: the next-SF for the
+ * central difference is always sf[b+1]; the old b==flag special case
+ * (next=p-1) is wrong and shifts band1 demotion, which cascades into
+ * BD/q/table-index/tail differences.  Guarded default-0. */
+#ifndef CLEANROOM_FIX_LO_DEM_NEXT
+#define CLEANROOM_FIX_LO_DEM_NEXT 0
+#endif
 
 /* Temporary oracle q/sign tables for 96k <320k t1/t3 captures.  Used only to
  * isolate the remaining packing differences; must be replaced by the general
