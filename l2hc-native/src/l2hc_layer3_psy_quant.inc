@@ -443,6 +443,12 @@ static void lo_weighted_demotion(L2hcEncoderState *st, int ch, int frac,
 
 static void select_band_table_and_compute_sf(L2hcEncoderState *st) {
     const int N = st->frame_samples;
+#if CLEANROOM_FIX_LO_DECISION_V2
+    /* Stage-1 shadow probe: no state mutation.  It only records the spec
+     * contract and frame count so the new decision layer can be validated
+     * side-by-side before any apply hook is enabled. */
+    lrd_shadow_probe(st);
+#endif
 #if CLEANROOM_FIX_LO_T1_ORACLE
     if (N == 960 && st->bitrate_kbps < 320) {
         g_lo_t1_oracle_frame++;
@@ -570,6 +576,26 @@ static void select_band_table_and_compute_sf(L2hcEncoderState *st) {
             best_t = t;
         }
     }
+
+#if CLEANROOM_FIX_LO_APPLY_AUTO && CLEANROOM_FIX_LO_PROVIDER_AUTO
+    /* De-fixture apply (step 2): replace the fitted-cost band-table choice
+     * with the fully self-produced decision.  We only override best_t here,
+     * BEFORE the SF band division below, so the whole downstream path (band
+     * table, ch_table, SF packing, gain/quant) follows the Huawei-exact
+     * selection.  Shadow-only no longer: this changes the decision.  Still
+     * guarded and default 0; 48k/>=320k untouched. */
+    if (N == 960 && st->bitrate_kbps < 320) {
+        LrdDecision apply_dec;
+        lrd_reset_decision(&apply_dec, st, 0);
+        if (lrd_evaluate_auto(st, &apply_dec)) {
+#if CLEANROOM_TRACE_LO_DECISION_V2
+            fprintf(stderr, "LRDAPPLY frame_fit=%d frame_auto=%d\n",
+                    best_t, apply_dec.table_idx);
+#endif
+            best_t = apply_dec.table_idx;
+        }
+    }
+#endif
 
 #if CLEANROOM_FIX_96K_BAND
     /* 96 kHz single-variable experiment: pin band table to Huawei's choice.

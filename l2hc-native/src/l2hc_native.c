@@ -49,6 +49,9 @@
  */
 #include "l2hc_layer0_config.inc"
 #include "l2hc_layer1_bitwriter.inc"
+#if CLEANROOM_FIX_LO_DECISION_V2
+#include "l2hc_lowrate_decision.inc"
+#endif
 #include "l2hc_layer2_api.inc"
 #include "l2hc_layer3_psy_quant.inc"
 #include "l2hc_layer4_pack.inc"

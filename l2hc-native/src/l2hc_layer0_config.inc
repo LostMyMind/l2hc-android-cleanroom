@@ -856,6 +856,66 @@ static const int16_t HUAWEI_SF_96K[2][32] = {
 #define CLEANROOM_FIX_LO_DEM_NEXT 0
 #endif
 
+/* Explicit low-rate decision-layer skeleton (stage 1).  Default 0 keeps the
+ * current encoder byte-identical.  When enabled it only exposes types and a
+ * non-mutating shadow probe; downstream apply hooks stay not-ready until the
+ * corresponding truth gates pass. */
+#ifndef CLEANROOM_FIX_LO_DECISION_V2
+#define CLEANROOM_FIX_LO_DECISION_V2 0
+#endif
+#ifndef CLEANROOM_FIX_LO_DECISION_MAXBIN
+#define CLEANROOM_FIX_LO_DECISION_MAXBIN 280
+#endif
+#ifndef CLEANROOM_TRACE_LO_DECISION_V2
+#define CLEANROOM_TRACE_LO_DECISION_V2 0
+#endif
+/* Gate-only truth fixture for lrd_evaluate_candidates(): supplies the
+ * verified F17 t0-t3 bd/x24 pairs.  Default 0; this is never used by the
+ * production apply path. */
+#ifndef CLEANROOM_FIX_LO_DECISION_V2_GATE_TRUTH
+#define CLEANROOM_FIX_LO_DECISION_V2_GATE_TRUTH 0
+#endif
+/* Huawei cost decay uses denom = 4*(x24+1), not the fixed 124 assumed by the
+ * first skeleton pass.  Reverse-engineered from unidbg F17: t0-t3 -> 124,
+ * t4-t5 -> 120, t6-t7 -> 112.  With this, t0-t3 den is bit-exact.  Default 0
+ * so the pre-existing gate and the default SO stay untouched. */
+#ifndef CLEANROOM_FIX_LO_COST_DENOM
+#define CLEANROOM_FIX_LO_COST_DENOM 0
+#endif
+/* De-fixture step 1: replace the hardcoded F17 provider parameters with a
+ * self-producing provider that derives bd/x24/tail_bd/simd_lb/scalar_idx from
+ * BAND_480_LOW_BR and scalar_fb from the SF second difference.  Verified to
+ * keep the cost num+den 16/16 bit-exact against the F17 dump.  Default 0 so
+ * the shipped SO and the existing gate fixture stay untouched. */
+#ifndef CLEANROOM_FIX_LO_PROVIDER_AUTO
+#define CLEANROOM_FIX_LO_PROVIDER_AUTO 0
+#endif
+/* De-fixture step 2: apply the self-produced band-table decision (from
+ * lrd_evaluate_auto, i.e. self-produced SF + self-produced params + Huawei
+ * exact cost) in place of the fitted cost table selection.  Default 0; when
+ * on it only overrides best_t before SF band division, leaving the SF packing
+ * path and all downstream gain/quant state untouched. */
+#ifndef CLEANROOM_FIX_LO_APPLY_AUTO
+#define CLEANROOM_FIX_LO_APPLY_AUTO 0
+#endif
+/* Huawei low-rate band-table cost exactness (guarded, default 0).
+ * CLEANROOM_FIX_LO_TAILFLAG_HW: tail flag = (bd_last > 100), per Huawei asm
+ *   0x1d870 cmp w9,#0x64 / 0x1d878 cset w11,gt / 0x1d89c lsl w9,w9,w11.
+ *   The old SF-comparison flag was wrong and cost ~20 num on td-fault frames.
+ * CLEANROOM_FIX_LO_W9_DYNAMIC: extra-term weight w9 = clamp(8-|sf0-sf1|,0..8),
+ *   per Huawei asm 0x1d4e4-0x1d524.  Old W9[table] constant was F17-overfit.
+ * With both on + APPLY_AUTO, t1 96k 100/100 bit-exact (md5 bf95c9d6). */
+#ifndef CLEANROOM_FIX_LO_TAILFLAG_HW
+#define CLEANROOM_FIX_LO_TAILFLAG_HW 0
+#endif
+#ifndef CLEANROOM_FIX_LO_W9_DYNAMIC
+#define CLEANROOM_FIX_LO_W9_DYNAMIC 0
+#endif
+/* Diagnostic trace: dump all 8 pass2 costs per frame for table analysis. */
+#ifndef CLEANROOM_TRACE_COST_DETAIL
+#define CLEANROOM_TRACE_COST_DETAIL 0
+#endif
+
 /* Temporary oracle q/sign tables for 96k <320k t1/t3 captures.  Used only to
  * isolate the remaining packing differences; must be replaced by the general
  * pre-demotion BD/QS quantization path before release. */
