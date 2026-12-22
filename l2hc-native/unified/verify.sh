@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# 统一单二进制的全码率 bit-exact 回归。
+# 在分析机上运行（需要 golden PCM 与华为参考 md5）。
+#   Usage: verify.sh <encoder_binary> <pcm_dir>
+#     pcm_dir 需含: t1.pcm t3.pcm 48k_SIG1.pcm 48k_SIG2.pcm 48k_sil.pcm
+set -uo pipefail
+GF="${1:?usage: verify.sh <encoder> <pcm_dir>}"
+PCMDIR="${2:-/tmp/realmus}"
+TMP="${TMPDIR:-/tmp}/l2hc_unified_verify_$$"
+mkdir -p "$TMP"
+pass=0; fail=0
+# 48k golden PCM 通常在 /tmp/ 而非 pcm_dir；自动回退查找。
+resolve() {
+  local f=$1
+  if [ -f "$f" ]; then echo "$f"; return; fi
+  local base; base=$(basename "$f")
+  if [ -f "/tmp/$base" ]; then echo "/tmp/$base"; return; fi
+  echo "$f"
+}
+check() {
+  local name=$1 pcm=$2 rate=$3 N=$4 br=$5 frames=$6 exp=$7
+  pcm=$(resolve "$pcm")
+  [ -f "$pcm" ] || { echo "MISS $name ($pcm)"; fail=$((fail+1)); return; }
+  "$GF" "$pcm" "$TMP/o.bin" "$frames" "$br" "$rate" "$N" >/dev/null 2>&1
+  local got; got=$(md5sum "$TMP/o.bin" | cut -d' ' -f1)
+  if [ "$got" = "$exp" ]; then
+    echo "PASS $name rate=$rate br=$br"
+    pass=$((pass+1))
+  else
+    echo "FAIL $name rate=$rate br=$br exp=$exp got=$got"
+    fail=$((fail+1))
+  fi
+}
+
+# 96 kHz / N=960 golden
+check t1 "$PCMDIR/t1.pcm" 96000 960 320 32 e28c980e982dc6762574d09fb82c1a65
+check t3 "$PCMDIR/t3.pcm" 96000 960 320 32 e313c9b5f94a64e25d68baa2e6bfcc7b
+check t1 "$PCMDIR/t1.pcm" 96000 960 640 32 17b8405fa0b341198a05186e8ea392ec
+check t3 "$PCMDIR/t3.pcm" 96000 960 640 32 38df9f6be21620f8e96f88b58d7ca6ea
+check t1 "$PCMDIR/t1.pcm" 96000 960 960 32 f88e0971617124ac7442a354256d8f68
+check t3 "$PCMDIR/t3.pcm" 96000 960 960 32 c474954529d78ba8d894700a3a53acee
+
+# 48 kHz / N=480 golden
+check s1 "$PCMDIR/48k_SIG1.pcm" 48000 480 320 32 3a3b25fb080e20277545b32b513ef5b0
+check s2 "$PCMDIR/48k_SIG2.pcm" 48000 480 320 32 33d2c8bca8609e32f2f3857202844238
+check sil "$PCMDIR/48k_sil.pcm" 48000 480 320 32 019dce5a0178413b9988510430a947f6
+check s1 "$PCMDIR/48k_SIG1.pcm" 48000 480 640 32 15ce81e4ceff47758204d8b0e17647e4
+check s2 "$PCMDIR/48k_SIG2.pcm" 48000 480 640 32 61ae7a14c2412e6c638dce3fcfbe5c4d
+check sil "$PCMDIR/48k_sil.pcm" 48000 480 640 32 fc153856af0ad010d682d14ec361c979
+
+# 144 kbps / N=960 原生 bit-exact（t1 100 帧）
+check t1_144 "$PCMDIR/t1.pcm" 96000 960 144 100 cfc979d5efb9648cb7716760e1f4bf15
+
+rm -rf "$TMP"
+echo "=== $pass pass / $fail fail ==="
+[ "$fail" -eq 0 ]

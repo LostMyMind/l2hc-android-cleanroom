@@ -54,6 +54,20 @@ experimental encoder used for all Plan B / Step 0 measurements — including the
 96 kHz behaviour described above. No runtime behaviour of the module is changed by
 adding this directory.
 
+## Unified encoder (single binary, runtime bitrate selection)
+
+`unified/` is the merged source tree of the two historical lines (main 96k/48k and
+the `rate144/` snapshot). One source tree + one macro set builds **one binary** that
+selects its coding path at runtime from `AudioL2hcEncSetParam`:
+
+- 96 kHz / N=960, 320/640/960 kbps and 48 kHz / N=480, 320/640 kbps — golden bit-exact
+- 96 kHz / N=960, 144 kbps — native bit-exact (`cfc979d5`)
+
+`unified/build.sh` builds the host regression binary; `unified/build_so.sh` builds an
+arm64 Android SO with the full 5-symbol ABI. `unified/verify.sh` runs 13/13 bit-exact
+checks. See `unified/README.md` for details. The release-SO red line (`cfcaa2`) is
+still built separately from the untouched `src/` via `tools/cleanroom-encoder/build.sh`.
+
 ## Experiment log and next steps
 
 Full evidence chain, the branch conventions and the proposed fix sequence:

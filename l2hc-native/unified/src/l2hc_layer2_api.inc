@@ -1,0 +1,110 @@
+int AudioL2hcEncGetSize(uint32_t *size) {
+    if (!size) return -1;
+    *size = (uint32_t)sizeof(L2hcEncoderState);
+    return 0;
+}
+
+int AudioL2hcEncInit(void **encoder, void *buffer, uint32_t size) {
+    if (!encoder || !buffer || size < sizeof(L2hcEncoderState)) {
+        return -1;
+    }
+    ensure_cos_tables();
+
+    L2hcEncoderState *st = (L2hcEncoderState *)buffer;
+    memset(st, 0, sizeof(L2hcEncoderState));
+    st->magic = L2HC_MAGIC;
+    st->sample_rate = 48000;
+    st->bps = 16;
+    st->channels = 2;
+    st->frame_samples = 480;
+    st->bitrate_kbps = 320;
+    st->target_frame_bytes = 400;
+    st->target_frame_bits = 3200;
+    st->window = MDCT_HRA_WINDOW_480_10MS;
+
+    *encoder = st;
+    return 0;
+}
+
+int AudioL2hcEncSetParam(void *encoder, const L2hcEncParam *param) {
+    if (!encoder || !param) return -1;
+    L2hcEncoderState *st = (L2hcEncoderState *)encoder;
+    if (st->magic != L2HC_MAGIC) return -1;
+
+    st->sample_rate = param->sample_rate;
+    st->bps = param->bps;
+    st->channels = param->channels;
+    st->frame_samples = param->frame_samples;
+    st->bitrate_kbps = param->bitrate_kbps;
+
+    int frame_ms = 10;
+    if (st->sample_rate > 0 && st->frame_samples > 0) {
+        frame_ms = (int)((st->frame_samples * 1000 + (st->sample_rate / 2)) / st->sample_rate);
+    }
+    if (frame_ms < 5) frame_ms = 5;
+
+    st->target_frame_bytes = (st->bitrate_kbps * frame_ms) / 8;
+    st->target_frame_bits = st->target_frame_bytes * 8;
+#if CLEANROOM_FIX_SR_EXACT_FRAMEBYTES
+    if (st->sample_rate == 44100 || st->sample_rate == 88200) {
+        /* Huawei exact frame duration, integer floor to avoid FP drift:
+         * bytes = floor(bitrate_kbps * 1000 * frame_samples / (8 * sample_rate)). */
+        long long num = (long long)st->bitrate_kbps * 1000LL * st->frame_samples;
+        long long den = 8LL * st->sample_rate;
+        st->target_frame_bytes = (int)(num / den);
+        st->target_frame_bits = st->target_frame_bytes * 8;
+    }
+#endif
+#if CLEANROOM_FIX_96K_JOINT && !CLEANROOM_FIX_96K_JOINT_REALBITS
+#if CLEANROOM_FIX_96K_MULTIRATE
+    if (st->frame_samples == 960) st->target_frame_bits = st->bitrate_kbps * frame_ms;
+#else
+    if (st->frame_samples == 960) st->target_frame_bits = CLEANROOM_FIX_96K_TARGETBITS;
+#endif
+#endif
+
+    if (st->frame_samples >= 960) {
+        st->window = MDCT_HRA_WINDOW_960_10MS;
+    } else if (st->frame_samples == 480) {
+        if (st->sample_rate >= 88200) {
+            st->window = MDCT_HRA_WINDOW_960_5MS;
+        } else {
+            st->window = MDCT_HRA_WINDOW_480_10MS;
+        }
+    } else if (st->frame_samples == 240) {
+        st->window = MDCT_HRA_WINDOW_480_5MS;
+    } else {
+        st->window = MDCT_HRA_WINDOW_480_10MS;
+    }
+
+    return 0;
+}
+
+#ifndef CLEANROOM_FIX_LO_BANDTAB
+#define CLEANROOM_FIX_LO_BANDTAB 0
+#endif
+
+static inline const int16_t *get_active_band_table(const L2hcEncoderState *st) {
+#if CLEANROOM_FIX_LO_BANDTAB
+    if (st->frame_samples == 960 && st->bitrate_kbps < 320)
+        return &BAND_480_LOW_BR[st->band_table_idx * 33];
+#endif
+    if (st->frame_samples == 480) {
+        return &BAND_480[st->band_table_idx * 33];
+    } else if (st->frame_samples == 960) {
+        return &BAND_960[st->band_table_idx * 33];
+    } else if (st->frame_samples == 240) {
+        return &BAND_240[st->band_table_idx * 33];
+    } else if (st->frame_samples == 120) {
+        return &BAND_120[st->band_table_idx * 33];
+    }
+    return &BAND_480[0];
+}
+
+/*
+ * Dynamic Band Table Selection and Scale Factor Computation.
+ * Matches UpdateBandIdAndSF_0013c254.c and UpdateBandIdAndSFGetTotalScale_0013c094.c:
+ *   Evaluates tables 0..7 to find the table that minimizes total scale factor cost.
+ *   For 48kHz full-band stereo, selects Table 4 (full 480 bins, 32 balanced bands).
+ *   Range: [-8, 23]
+ */
