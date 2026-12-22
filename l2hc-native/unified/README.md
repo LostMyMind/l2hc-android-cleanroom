@@ -76,4 +76,21 @@ bash verify_switch.sh ./build.sh /tmp/realmus/t1.pcm   # 144<->320 双向切换�
 
 两处修复均不破坏独立编码：golden 13/13、144k `cfc979d5`、默认 SO 红线 `cfcaa2` 全部保持。
 
+## 采样率收敛状态
+
+- **96 kHz / N=960、48 kHz / N=480、144 kbps**：全部 bit-exact 对齐华为 SO。
+- **88.2 kHz / N=960**：已 bit-exact 对齐华为 SO（16/16 帧 diff=0）。修复两处：
+  1. `layer3_psy_quant.inc` band 表选择阈值由 `sample_rate>=96000` 改为 `>=88200`，
+     使 88.2k/N960 走 `BAND_960` 而非 `BAND_480`（华为实测）。
+  2. `layer2_api.inc` 的 `SR_EXACT_FRAMEBYTES` 预算：88.2k 用精确帧长×8（3480@320k），
+     44.1k 保留整数 `frame_ms`×bitrate（3520@320k）。
+  `verify.sh` 已加入 88.2k 回归（华为 SO 16 帧 md5 `2e6dc32b`）。
+- **44.1 kHz / N=480**：首帧已对齐华为（diff=0），但跨帧仍差。根因定位为 MDCT 实现：
+  96k/88.2k 走 `hw_mdct960`（内部 480 点 FFT，与华为 `FFT480` 数值一致），
+  而 48k/44.1k 走 cos 表直接 MDCT，数值精度不同导致复杂信号的 BD 决策分歧。
+   impulse 实验证明 overlap 映射一致；穷举全部 gain 组合仍差，确认非 gain/预算问题。
+  待复刻华为 48k 的 FFT480 MDCT 路径。
+
+默认 SO 红线 `cfcaa2` 不受采样率修复影响（独立 NDK 空宏构建）。
+
 作者：小算

@@ -51,6 +51,10 @@ check sil "$PCMDIR/48k_sil.pcm" 48000 480 640 32 fc153856af0ad010d682d14ec361c97
 # 144 kbps / N=960 原生 bit-exact（t1 100 帧）
 check t1_144 "$PCMDIR/t1.pcm" 96000 960 144 100 cfc979d5efb9648cb7716760e1f4bf15
 
+# 88.2 kHz / N=960 原生 bit-exact（华为 SO 实测 16 帧，重采样 t1 PCM）。
+# 注意: PCM 由分析机 /tmp/real_88200_N960.pcm 提供；md5 为华为 SO 输出。
+check t1_88200 "/tmp/real_88200_N960.pcm" 88200 960 320 16 2e6dc32b38b5ede897c44adb74d432db
+
 rm -rf "$TMP"
 echo "=== $pass pass / $fail fail ==="
 [ "$fail" -eq 0 ]

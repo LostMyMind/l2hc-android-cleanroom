@@ -2020,9 +2020,9 @@ static void quantize_spectrum(L2hcEncoderState *st, int ch) {
     if (N == 960) {
 #if CLEANROOM_FIX_LO_BANDTAB
         const int16_t *base = (st->bitrate_kbps < 320) ? BAND_480_LOW_BR
-                            : ((st->sample_rate >= 96000) ? BAND_960 : BAND_480);
+                            : ((st->sample_rate >= 88200) ? BAND_960 : BAND_480);
 #else
-        const int16_t *base = (st->sample_rate >= 96000) ? BAND_960 : BAND_480;
+        const int16_t *base = (st->sample_rate >= 88200) ? BAND_960 : BAND_480;
 #endif
 #if CLEANROOM_FIX_LO_QUANT_COMMON_TBL
         if (st->bitrate_kbps < 320)
@@ -2321,7 +2321,7 @@ static const int16_t *get_ch_band_table(const L2hcEncoderState *st, int ch) {
 #endif
 #if CLEANROOM_FIX_96K_CHTABLE || CLEANROOM_FIX_96K_HWSF
     if (st->frame_samples == 960) {
-        const int16_t *base = (st->sample_rate >= 96000) ? BAND_960 : BAND_480;
+        const int16_t *base = (st->sample_rate >= 88200) ? BAND_960 : BAND_480;
         return &base[st->ch_table[ch] * 33];
     }
 #endif
