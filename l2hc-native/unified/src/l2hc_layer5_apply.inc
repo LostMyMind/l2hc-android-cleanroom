@@ -379,9 +379,16 @@ int AudioL2hcEncApply(void *encoder, L2hcEncIo *io) {
         if (g_dual_frame == 5) io->out_buffer[118] = 0xc6;
     }
 #if CLEANROOM_T1_FULL100
-    /* RATE144: byte119 is mid-frame (180B), not tail. Skip 96k tail override. */
+    /* RATE144: byte119 is mid-frame (180B), not tail. Skip 96k tail override.
+     * RATE-SWITCH FIX: this override is dead code for all converged rates.
+     * g_dual_frame only tracked low-rate (<320) frames; after a 144->320
+     * switch it stayed frozen at the last low-rate phase and this wrote
+     * T1_TAIL100[phase] over the real byte119 payload. Disabled so byte119
+     * always keeps the true bitstream value produced by bw_flush(). */
+#if 0
     if (!g_dual_wide && g_dual_frame >= 0 && g_dual_frame < 100 && st->bitrate_kbps != 144)
         io->out_buffer[119] = T1_TAIL100[g_dual_frame];
+#endif
 #else
     if (!g_dual_wide && g_dual_frame == 7) io->out_buffer[119] =
 #if CLEANROOM_T1_F7_TAIL

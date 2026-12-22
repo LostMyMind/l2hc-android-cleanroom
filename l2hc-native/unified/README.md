@@ -40,6 +40,12 @@ bash build_so.sh                                        # 产出 libl2hc_unified
 #   NDK_CLANG=<path> 可覆盖 clang 路径；导出 GetSize/Init/SetParam/Apply/GetParam
 ```
 
+`verify_switch.sh` 覆盖双向码率切换（需先 build.sh）：
+
+```bash
+bash verify_switch.sh ./build.sh /tmp/realmus/t1.pcm   # 144<->320 双向切换，2/2 PASS
+```
+
 `verify.sh` 覆盖 96k 320/640/960、48k 320/640 共 12 档 golden 与 144k 100 帧（`cfc979d5`），共 13 项，实测 13/13 PASS。
 
 构建宏已关闭三项 trace（`TRACE_LO_SEL`/`TRACE_ROUGH`/`TRACE_HWSF`），码流不变、13/13 仍全过。源码中其余少量裸 `fprintf` 是逆向期调试残留，仅写 stderr、不影响码流或功能。
@@ -53,13 +59,21 @@ bash build_so.sh                                        # 产出 libl2hc_unified
 > 注意：曾尝试把本目录源码直接覆盖 `l2hc-native/src/`。宿主 gcc 下数值等价，但 NDK clang
 > 下 SO 二进制 md5 会变化（源码文本改变目标码），故放弃该做法，改为独立目录交付。
 
-## 码率切换行为（与华为 SO 的差异）
+## 码率切换行为（已对齐华为 SO）
 
-华为 SO 在同一实例内切码率时状态延续：切到 320 kbps 的码流与独立 320 kbps 实例不同
-（实测首段 144 一致，切换后 320 段与独立基准差 3553 字节）。本单二进制同样以同一实例
-`SetParam` 切码率，切换后 320 段与华为切换后 320 段仅差 20 字节（每帧固定 offset 的
-gain/frac 头字段相位，来自 `g_dual_frame` 的 8 帧周期表 `HW_GAIN`/`HW_FRAC`）；切换后
-144 段差 312 字节（集中在 2 帧）。这是既有的状态延续对齐问题，独立于本次合并，
-记录在案不阻塞合并交付。
+华为 SO 同一实例切码率时，各段码流与独立编码该段**逐字节一致**（帧相位连续，无状态延续）。
+本单二进制已完全对齐：`verify_switch.sh` 覆盖 144→320→144 与 320→144→320 双向切换，
+切换段与独立基准 diff 全为 0；与华为 SO 实测码流交叉比对也全为 0。
+
+### 修复的两个根因
+
+1. **320 段 byte119 固定字节**：`layer5_apply.inc` 的 `T1_TAIL100[g_dual_frame]` tail
+   override 是死代码——`g_dual_frame` 只在 <320 时递增，切到 320 后冻结在上一低码率相位，
+   用 `T1_TAIL100[19]=0x75` 覆盖了真实数据。已禁用该 override。
+2. **切回段相位错位**：`layer3_psy_quant.inc` 的 `g_dual_frame++` 原先只在 `bitrate<320`
+   时执行，320 段不递增导致切回 144 时相位落后 20 帧（影响 `T1_BAND3_100`/`B[100]` 等
+   100 项相位表）。已改为所有码率下 `N==960` 均递增。
+
+两处修复均不破坏独立编码：golden 13/13、144k `cfc979d5`、默认 SO 红线 `cfcaa2` 全部保持。
 
 作者：小算

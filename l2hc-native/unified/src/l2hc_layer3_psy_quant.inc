@@ -1324,7 +1324,11 @@ static void select_band_table_and_compute_sf(L2hcEncoderState *st) {
 #endif
 
 #if CLEANROOM_DUALPATH
-    if (N == 960 && st->bitrate_kbps < 320) {
+    /* RATE-SWITCH FIX: advance the frame-phase counter at EVERY rate, not just
+     * <320. Huawei keeps a single continuous frame phase across rate switches;
+     * freezing it during 320 kbps segments desynchronised the 100-frame phase
+     * tables (T1_BAND3_100/B[100]/SF_MS100) after switching back to 144 kbps. */
+    if (N == 960) {
 #if CLEANROOM_T1_FULL100
         g_dual_frame++;
         if (g_dual_frame > 99) g_dual_frame = 99;
