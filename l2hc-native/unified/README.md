@@ -46,9 +46,9 @@ bash build_so.sh                                        # 产出 libl2hc_unified
 bash verify_switch.sh ./build.sh /tmp/realmus/t1.pcm   # 144<->320 双向切换，2/2 PASS
 ```
 
-`verify.sh` 覆盖 96k 320/640/960、48k 320/640 共 12 档 golden 与 144k 100 帧（`cfc979d5`），共 13 项，实测 13/13 PASS。
+`verify.sh` 覆盖 96k 320/640/960、48k 320/640、96k/144、88.2k、44.1k 共 15 项，实测 15/15 PASS。
 
-构建宏已关闭三项 trace（`TRACE_LO_SEL`/`TRACE_ROUGH`/`TRACE_HWSF`），码流不变、13/13 仍全过。源码中其余少量裸 `fprintf` 是逆向期调试残留，仅写 stderr、不影响码流或功能。
+构建宏已关闭三项 trace（`TRACE_LO_SEL`/`TRACE_ROUGH`/`TRACE_HWSF`），码流不变、15/15 仍全过。源码中其余少量裸 `fprintf` 是逆向期调试残留，仅写 stderr、不影响码流或功能。
 
 ## 与默认 SO 红线的关系
 
@@ -79,17 +79,22 @@ bash verify_switch.sh ./build.sh /tmp/realmus/t1.pcm   # 144<->320 双向切换�
 ## 采样率收敛状态
 
 - **96 kHz / N=960、48 kHz / N=480、144 kbps**：全部 bit-exact 对齐华为 SO。
-- **88.2 kHz / N=960**：已 bit-exact 对齐华为 SO（16/16 帧 diff=0）。修复两处：
+- **88.2 kHz / N=960**：已 bit-exact 对齐华为 SO（16/16 帧 diff=0，`2e6dc32b`）。修复两处：
   1. `layer3_psy_quant.inc` band 表选择阈值由 `sample_rate>=96000` 改为 `>=88200`，
      使 88.2k/N960 走 `BAND_960` 而非 `BAND_480`（华为实测）。
-  2. `layer2_api.inc` 的 `SR_EXACT_FRAMEBYTES` 预算：88.2k 用精确帧长×8（3480@320k），
-     44.1k 保留整数 `frame_ms`×bitrate（3520@320k）。
-  `verify.sh` 已加入 88.2k 回归（华为 SO 16 帧 md5 `2e6dc32b`）。
-- **44.1 kHz / N=480**：首帧已对齐华为（diff=0），但跨帧仍差。根因定位为 MDCT 实现：
-  96k/88.2k 走 `hw_mdct960`（内部 480 点 FFT，与华为 `FFT480` 数值一致），
-  而 48k/44.1k 走 cos 表直接 MDCT，数值精度不同导致复杂信号的 BD 决策分歧。
-   impulse 实验证明 overlap 映射一致；穷举全部 gain 组合仍差，确认非 gain/预算问题。
-  待复刻华为 48k 的 FFT480 MDCT 路径。
+  2. `layer2_api.inc` 的 `SR_EXACT_FRAMEBYTES` 预算：精确帧长×8（3480@320k）。
+- **44.1 kHz / N=480**：已 bit-exact 对齐华为 SO（连续 16 帧 `500538c2`，
+  64 帧压力流 64/64 一致）。修正了此前「MDCT 精度是根因」的误判：double 累加
+  MDCT 后码流完全不变，华为 MDCT 输入与 self `win_in` 逐点一致（仅缩放差）。
+  真正根因有三处：
+  1. `layer2_api.inc` 预算：44.1k 由 `frame_ms`×bitrate（3520）改为精确帧长×8（3480），
+     即华为 gain 搜索目标 3473 + self 计数器多出的 7 个头部 bit。
+  2. `layer4_pack.inc`：`optimize_and_quantize` 为 44.1k 复刻华为 `EncodeMDCT`
+     0x20200-0x205c8 两段式 gain 搜索（stage A 粗 bit 二分 + frac 降权，
+     stage B 精 bit 递增 frac 收敛），并同步写入 `st->frac_gain` 后再量化。
+  3. `layer3_psy_quant.inc`：`huawei_diff_sf_flag_perch` 在 44.1k 复刻华为
+     `CheckDiffSF@0x1e730`，检查全部声道、相邻 SF 对 b=1..30（|diff|>=7 置 0）。
+  `verify.sh` 已加入 44.1k 连续 16 帧回归（华为 SO md5 `500538c2`）。
 
 默认 SO 红线 `cfcaa2` 不受采样率修复影响（独立 NDK 空宏构建）。
 

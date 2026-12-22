@@ -2797,8 +2797,21 @@ static int huawei_lo_reservoir_head(L2hcEncoderState *st) {
 }
 #endif
 
-/* Per-channel diff_sf flag (0/1) for the packed bitstream. */
+/* Per-channel diff_sf flag (0/1) for the packed bitstream.
+ * Huawei CheckDiffSF@0x1e730 checks ALL channels and adjacent SF pairs
+ * b=1..30 (abs diff >= 7 fails) on the N=480 path; preserve the legacy
+ * single-channel check for N=960. */
 static int huawei_diff_sf_flag_perch(L2hcEncoderState *st, int ch) {
+    if (st->frame_samples == 480 && st->sample_rate == 44100) {
+        for (int c = 0; c < st->channels; c++) {
+            for (int b = 1; b < L2HC_NUM_BANDS - 1; b++) {
+                int d = st->scale_factors[c][b] - st->scale_factors[c][b-1];
+                int ad = d < 0 ? -d : d;
+                if (ad > 6) return 0;
+            }
+        }
+        return 1;
+    }
     for (int b = 1; b < L2HC_NUM_BANDS; b++) {
         int d = st->scale_factors[ch][b] - st->scale_factors[ch][b-1];
         int ad = d < 0 ? -d : d;

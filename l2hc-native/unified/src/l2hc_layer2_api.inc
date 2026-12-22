@@ -52,13 +52,11 @@ int AudioL2hcEncSetParam(void *encoder, const L2hcEncParam *param) {
         long long num = (long long)st->bitrate_kbps * 1000LL * st->frame_samples;
         long long den = 8LL * st->sample_rate;
         st->target_frame_bytes = (int)(num / den);
-        /* Huawei uses two different budgets:
-         * 88200/N960 budget = exact frame bytes * 8 (3480 @320k);
-         * 44100/N480 budget = integer frame_ms * bitrate (3520 @320k, 10.884ms->11).
-         * Keeping the frame_ms-derived value for 44.1k is required for bit-exact
-         * gain/bit-cost decisions; 88.2k must use the exact byte budget. */
-        if (st->sample_rate == 88200)
-            st->target_frame_bits = st->target_frame_bytes * 8;
+        /* Both 88200/N960 and 44100/N480 use the exact frame byte budget * 8
+         * (3480 @320k). Huawei's internal gain-search goal is 3473 bits; self's
+         * rough/exact bit counters include 7 extra header bits, so 3480 is the
+         * exact matching threshold. */
+        st->target_frame_bits = st->target_frame_bytes * 8;
     }
 #endif
 #if CLEANROOM_FIX_96K_JOINT && !CLEANROOM_FIX_96K_JOINT_REALBITS

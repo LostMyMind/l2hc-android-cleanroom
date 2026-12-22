@@ -1,4 +1,50 @@
 static void optimize_and_quantize(L2hcEncoderState *st) {
+#if CLEANROOM_FIX_48K_HW_GAIN
+    if (st->sample_rate == 44100 && st->frame_samples == 480 && st->bitrate_kbps >= 320) {
+        /* Huawei EncodeMDCT 0x20200-0x205c8 two-stage gain search:
+         * stage A binary-searches gain on rough bits (step 32..1), then
+         * demotes frac until rough exceeds goal; stage B refines frac upward
+         * on exact bits. self's rough/exact counters carry 7 extra header
+         * bits vs Huawei, so target_frame_bits = 3473 + 7 = 3480 matches. */
+        const int goal = st->target_frame_bits;
+        int g = 23, fg = 0, step = 32;
+        for (;;) {
+            if (step == 0) {
+                if (fg == 0) { g--; if (g < -8) { g = -8; break; } }
+                fg = (fg + 7) & 7;
+            }
+            int rough = count_frame_bits_frac(st, g, fg);
+            int half = step >> 1;
+            if (rough > goal) {
+                g += half; if (g > 23) g = 23;
+                if (half == 0) break;
+            } else if (rough == goal) {
+                break;
+            } else {
+                g -= half; if (g < -8) g = -8;
+                if (half == 0 && fg == 0 && g == -8) break;
+            }
+            step = half;
+        }
+        st->global_gain = g;
+        st->frac_gain = fg;
+        for (;;) {
+            st->frac_gain = fg;
+            for (int ch = 0; ch < st->channels; ch++) {
+                set_bdqs_scale(st, ch, g);
+                quantize_spectrum(st, ch);
+            }
+            int exact = count_frame_exact_bits(st);
+            if (g == 23 || exact <= goal) break;
+            fg++;
+            if (fg == 8) { fg = 0; g++; }
+            if (g > 23) { g = 23; fg = 7; break; }
+        }
+        st->global_gain = g;
+        st->frac_gain = fg;
+        return;
+    }
+#endif
 #if CLEANROOM_FIX_96K_SCALE_FORCE
     if (st->frame_samples == 960) {
         st->ch_scale[0] = CLEANROOM_FIX_96K_SCALE_FORCE_CH0;
