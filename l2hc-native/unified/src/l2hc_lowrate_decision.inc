@@ -118,7 +118,7 @@ typedef struct {
 static int lrd_active(const L2hcEncoderState *st)
 {
     return st && st->frame_samples == 960 && st->channels == 2 &&
-           st->bitrate_kbps > 0 && st->bitrate_kbps < 320;
+           st->bitrate_kbps > 0 && st->bitrate_kbps < 300;
 }
 
 static void lrd_reset_decision(LrdDecision *d, const L2hcEncoderState *st,

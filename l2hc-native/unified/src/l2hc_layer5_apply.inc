@@ -103,7 +103,7 @@ int AudioL2hcEncApply(void *encoder, L2hcEncIo *io) {
      * CheckMS inverts MdctMS back to L/R before quantisation, so the M/S
      * transform below must be skipped.  Same predicate as header ms_flag. */
     int msq_is_ms = 0;
-    if (N == 960 && st->bitrate_kbps < 320 && g_dual_frame >= 0) {
+    if (N == 960 && st->bitrate_kbps < 300 && g_dual_frame >= 0) {
         const int16_t *_ct = &BAND_480_LOW_BR[st->band_table_idx*33];
         for (int _b = 0; _b < 32; _b++) {
             int _bw = (_ct[_b] + _ct[_b+1] - 1) >> 1;
@@ -114,9 +114,9 @@ int AudioL2hcEncApply(void *encoder, L2hcEncIo *io) {
             if (_d > 2) { msq_is_ms = 1; break; }
         }
     }
-    if (N == 960 && st->bitrate_kbps < 320 && st->channels == 2 && !msq_is_ms) {
+    if (N == 960 && st->bitrate_kbps < 300 && st->channels == 2 && !msq_is_ms) {
 #else
-    if (N == 960 && st->bitrate_kbps < 320 && st->channels == 2) {
+    if (N == 960 && st->bitrate_kbps < 300 && st->channels == 2) {
 #endif
         for (int k = 0; k < N; k++) {
             float l = st->mdct_buf[0][k];

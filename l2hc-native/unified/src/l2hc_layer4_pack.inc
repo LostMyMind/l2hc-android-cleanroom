@@ -888,7 +888,7 @@ static void pack_frame(L2hcEncoderState *st, L2hcBitWriter *w) {
     }
 #endif
 #if CLEANROOM_FIX_LO_HEADER && CLEANROOM_FIX_LO_SELTABLE
-    const int pack_phases = (st->frame_samples == 960 && st->bitrate_kbps < 320) ? 3 : 1;
+    const int pack_phases = (st->frame_samples == 960 && st->bitrate_kbps < 300) ? 3 : 1;
 #else
     const int pack_phases = 1;
 #endif

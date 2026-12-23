@@ -90,7 +90,7 @@ int AudioL2hcEncSetParam(void *encoder, const L2hcEncParam *param) {
 
 static inline const int16_t *get_active_band_table(const L2hcEncoderState *st) {
 #if CLEANROOM_FIX_LO_BANDTAB
-    if (st->frame_samples == 960 && st->bitrate_kbps < 320)
+    if (st->frame_samples == 960 && st->bitrate_kbps < 300)
         return &BAND_480_LOW_BR[st->band_table_idx * 33];
 #endif
     if (st->frame_samples == 480) {
