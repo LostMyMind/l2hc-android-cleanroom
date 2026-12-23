@@ -1318,10 +1318,13 @@ static void hw_cost_pass_v8(L2hcEncoderState *st, int t, int ch,
     den+=0.05f*(float)bdlast;
     static const int16_t HW_W8[8]={1,1,1,2,1,1,1,1};
     static const int16_t HW_W9[8]={6,6,6,7,6,6,6,6};  /* W9fix: Huawei dump t3=7 else 6 */
-    static const int16_t HW_W9_LO[8]={7,7,7,8,7,7,7,7}; /* tier0/maxbin=280: W9 = HW_W9 + 1 */
-    const int16_t *w9tab = (st->bitrate_kbps<=127) ? HW_W9_LO : HW_W9;
+    /* Huawei 0x1d4e4-0x1d524 computes W9 dynamically from the first two cost
+     * SFs: W9 = max(0, 8 - |sf[0] - sf[1]|).  A constant table fails on the
+     * tier0 frames where sf[0]-sf[1] deviates from the F0 value. */
+    int w9v = HW_W9[t];
+    if (st->bitrate_kbps<=127) { w9v = 8 - abs(sf[0]-sf[1]); if(w9v<0) w9v=0; }
     den+=(float)HW_W8[t];
-    num+=(float)HW_W8[t]*(float)w9tab[t];
+    num+=(float)HW_W8[t]*(float)w9v;
     *out_num=num; *out_den=den;
 }
 
@@ -2200,6 +2203,10 @@ static void quantize_spectrum(L2hcEncoderState *st, int ch) {
         int end_bin = tbl[b + 1];
         if (start_bin >= N) break;
         if (end_bin > N) end_bin = N;
+        /* Huawei low-rate cfg[0xf0] maxbin caps the quantised spectrum too;
+         * without this cap bins 280..288 get spurious q=1 (F58/F60/F63). */
+        if (N == 960 && st->bitrate_kbps < 300 && end_bin > lo_rate_maxbin(st))
+            end_bin = lo_rate_maxbin(st);
 
 #if CLEANROOM_FIX_96K_QUANT
         if (N == 960) {
