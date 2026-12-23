@@ -266,8 +266,9 @@ static void lo_sf_spec_compute(L2hcEncoderState *st)
 #endif
 #ifndef SKIP_PHASE4A
         /* Huawei SpecSmooth phase-4a/4b demotion (0x1e4d4 / 0x1e58c) is
-         * active on the tier0 (maxbin=280, br<=127) low-rate path. */
-        if (!g_dual_wide && st->bitrate_kbps <= 127)
+         * active on the low-budget low-rate path (<=1280 bits/frame, i.e.
+         * br<=128 at 96kHz/N960). */
+        if (!g_dual_wide && st->frame_samples == 960 && st->target_frame_bits <= 1280)
         /* phase-4a (0x1e4d4): unconditional 0<MAXLOG-(sf-1)<=0.15 -> sf-- */
         for (int b = 0; b < n; b++) {
             float frac = logpk[b] - (float)(sf[b] - 1);
@@ -275,7 +276,7 @@ static void lo_sf_spec_compute(L2hcEncoderState *st)
         }
 #endif
 #ifndef SKIP_PHASE4B
-        if (!g_dual_wide && st->bitrate_kbps <= 127)
+        if (!g_dual_wide && st->frame_samples == 960 && st->target_frame_bits <= 1280)
         /* phase-4b (0x1e58c): class-dependent threshold + neighbour rule */
         for (int bi = n-1; bi >= 0; bi--) {
             int b = bi;
