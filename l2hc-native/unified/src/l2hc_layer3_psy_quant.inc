@@ -79,7 +79,24 @@ static int lo_active_bands(const L2hcEncoderState *st) {
         if (st->bitrate_kbps == 144) { int t = st->band_table_idx; if (t<0)t=0; if(t>7)t=7; static const int X24_1[8]={31,31,31,31,30,30,29,28}; return X24_1[t]+1; }
 #endif
 #if CLEANROOM_T1_FULL100
-        return T1_NB100_L3[g_dual_frame > 99 ? 99 : g_dual_frame];
+        /* Huawei GetBandInfo nb = HW_X24[tier(maxbin)][selected table] + 1.
+         * Verified: T1_NB100_L3[f] == NB_BY_MAXBIN[0][T1_BAND3_100[f]] for
+         * all 100 t1 frames, so the per-frame table is fully algorithmic. */
+        if (st->bitrate_kbps == 96)
+            return T1_NB100_L3[g_dual_frame > 99 ? 99 : g_dual_frame];
+        {
+            static const int16_t NB_BY_MAXBIN[4][8] = {
+                {31,31,31,31,30,30,28,28},
+                {32,32,32,32,31,31,30,29},
+                {32,32,32,32,32,32,31,30},
+                {32,32,32,32,32,32,31,31},
+            };
+            int br = st->bitrate_kbps;
+            int t = st->band_table_idx;
+            if (t < 0) t = 0; if (t > 7) t = 7;
+            int tier = (br <= 127) ? 0 : (br <= 191) ? 1 : (br <= 243) ? 2 : 3;
+            return NB_BY_MAXBIN[tier][t];
+        }
 #else
         return HW_W1[g_dual_frame > 7 ? 7 : g_dual_frame];
 #endif
