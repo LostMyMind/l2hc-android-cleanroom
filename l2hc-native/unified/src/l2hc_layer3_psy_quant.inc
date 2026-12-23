@@ -82,8 +82,6 @@ static int lo_active_bands(const L2hcEncoderState *st) {
         /* Huawei GetBandInfo nb = HW_X24[tier(maxbin)][selected table] + 1.
          * Verified: T1_NB100_L3[f] == NB_BY_MAXBIN[0][T1_BAND3_100[f]] for
          * all 100 t1 frames, so the per-frame table is fully algorithmic. */
-        if (st->bitrate_kbps == 96)
-            return T1_NB100_L3[g_dual_frame > 99 ? 99 : g_dual_frame];
         {
             static const int16_t NB_BY_MAXBIN[4][8] = {
                 {31,31,31,31,30,30,28,28},
@@ -266,11 +264,10 @@ static void lo_sf_spec_compute(L2hcEncoderState *st)
 #if CLEANROOM_DUALPATH
         if (!g_dual_wide) {
 #endif
-        if (g_dual_frame==0 && ch==0) {
-            for (int bb=0; bb<n; bb++) if (bb==6||bb==20||bb==27||bb==28||bb==29)
-                fprintf(stderr,"SFDBG b%d logpk=%.3f sf=%d cls=%d ct=[%d,%d)\n",bb,logpk[bb],sf[bb],cls[bb],ct[bb],ct[bb+1]);
-        }
 #ifndef SKIP_PHASE4A
+        /* Huawei SpecSmooth phase-4a/4b demotion (0x1e4d4 / 0x1e58c) is
+         * active on the tier0 (maxbin=280, br<=127) low-rate path. */
+        if (!g_dual_wide && st->bitrate_kbps <= 127)
         /* phase-4a (0x1e4d4): unconditional 0<MAXLOG-(sf-1)<=0.15 -> sf-- */
         for (int b = 0; b < n; b++) {
             float frac = logpk[b] - (float)(sf[b] - 1);
@@ -278,6 +275,7 @@ static void lo_sf_spec_compute(L2hcEncoderState *st)
         }
 #endif
 #ifndef SKIP_PHASE4B
+        if (!g_dual_wide && st->bitrate_kbps <= 127)
         /* phase-4b (0x1e58c): class-dependent threshold + neighbour rule */
         for (int bi = n-1; bi >= 0; bi--) {
             int b = bi;
@@ -1265,7 +1263,7 @@ static void hw_cost_pass_v8(L2hcEncoderState *st, int t, int ch,
     float num=prev, den=0.0f;
     float ln[4]={0,0,0,0}, ld[4]={0,0,0,0};
 #ifdef CLEANROOM_144_SIMD8
-    int nsimd = (st->bitrate_kbps==144) ? ((x24 >= 29) ? 7 : 6) : 8;
+    int nsimd = (st->bitrate_kbps<=127 || st->bitrate_kbps==144) ? ((x24 >= 29) ? 7 : 6) : 8;
     for(int g=0;g<nsimd;g++) for(int i=0;i<4;i++){
         int b=4*g+i;
         float dg=1.0f-(5.0f/dd)*(float)(4*g+1+i);
@@ -1287,7 +1285,7 @@ static void hw_cost_pass_v8(L2hcEncoderState *st, int t, int ch,
     }
 #endif
     for(int i=0;i<4;i++){ num+=ln[i]; den+=ld[i]; }
-    if (st->bitrate_kbps==144) {
+    if (st->bitrate_kbps<=127 || st->bitrate_kbps==144) {
     /* Huawei scalar段: 从 w10=((n-6)&~3)+5 到 x24-1. n=31(c4/c5)时处理b=29 */
     int scl_start=((x24+1-6)&~3)+5;
     for(int b=scl_start;b<x24;b++){
@@ -1320,8 +1318,10 @@ static void hw_cost_pass_v8(L2hcEncoderState *st, int t, int ch,
     den+=0.05f*(float)bdlast;
     static const int16_t HW_W8[8]={1,1,1,2,1,1,1,1};
     static const int16_t HW_W9[8]={6,6,6,7,6,6,6,6};  /* W9fix: Huawei dump t3=7 else 6 */
+    static const int16_t HW_W9_LO[8]={7,7,7,8,7,7,7,7}; /* tier0/maxbin=280: W9 = HW_W9 + 1 */
+    const int16_t *w9tab = (st->bitrate_kbps<=127) ? HW_W9_LO : HW_W9;
     den+=(float)HW_W8[t];
-    num+=(float)HW_W8[t]*(float)HW_W9[t];
+    num+=(float)HW_W8[t]*(float)w9tab[t];
     *out_num=num; *out_den=den;
 }
 

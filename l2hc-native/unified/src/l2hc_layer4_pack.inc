@@ -730,7 +730,22 @@ static void pack_frame(L2hcEncoderState *st, L2hcBitWriter *w) {
           /* Continuation-52: self-produced Huawei CheckMS@0x1dbb8 (100/100 verified).
            * g_ms_sf = ch1 cost SF, g_ms_sf0 = ch0 cost SF; gate w13 from BD5a table. */
           int _ms = 1;
-          if (st->bitrate_kbps==144 && g_ms_valid) {
+          if (st->bitrate_kbps <= 127) {
+              /* Clean-room CheckMS@0x1dbb8 (100/100 vs Huawei t1 96k):
+               * if any band-centre in [0,8500] has |peakSF0-peakSF1|>2,
+               * the frame uses L/R rather than M/S -> ms_flag=0. */
+              const int16_t *_ct = &BAND_480_LOW_BR[st->band_table_idx*33];
+              int _pk = 0;
+              for (int _b = 0; _b < 32; _b++) {
+                  int _bw = (_ct[_b] + _ct[_b+1] - 1) >> 1;
+                  int _v = 50*_bw - 3492;
+                  if (_v < 0 || _v > 8500) continue;
+                  int _d = g_ms_peak_sf[0][_b] - g_ms_peak_sf[1][_b];
+                  if (_d < 0) _d = -_d;
+                  if (_d > 2) { _pk = 1; break; }
+              }
+              _ms = 1 - _pk;
+          } else if (st->bitrate_kbps==144 && g_ms_valid) {
               static const int16_t BD5A[33]={0,1,3,5,7,10,13,17,21,25,29,35,41,49,57,65,75,87,99,111,127,143,159,181,203,225,255,285,315,351,399,479,479};
               int w22=0;
               for (int b=1;b<32;b++){
