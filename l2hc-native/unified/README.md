@@ -21,7 +21,7 @@
 |---|---|---|
 | 96 kHz, N=960, br=320/640/960 | 96k 高码率路径 | golden 逐字节一致 |
 | 48 kHz, N=480, br=320/640 | 48k 路径 | golden 逐字节一致 |
-| 96 kHz, N=960, br=96..127 | tier0 低码率原生路径 | 32/32 档 2 帧华为 SO bit-exact；t1 96kbps 100 帧 96/100 |
+| 96 kHz, N=960, br=96..127 | tier0 低码率原生路径 | 32/32 档 2 帧华为 SO bit-exact；t1 96kbps 100 帧 `bf95c9d6` bit-exact |
 | 96 kHz, N=960, br=144 | 144k 原生路径 | `cfc979d5` bit-exact |
 | 44.1 kHz, N=480, br=320/640/960 | 44.1k + `hw_mdct480` 路径 | 华为 SO 连续 16/64 帧逐字节一致 |
 | 88.2 kHz, N=960, br=320 | 88.2k 路径 | `2e6dc32b` bit-exact |
