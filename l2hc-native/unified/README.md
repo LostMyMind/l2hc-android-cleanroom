@@ -28,6 +28,8 @@
 
 `set_bdqs_scale` / `lo_active_bands` / cost / SF / 打包等关键决策点均以运行时码率守卫，不在编译期锁定。
 
+**零逐帧注入**：所有常见码率（96/144/320/640/960）的选表、SF、BD/QS、gain/frac、header ms 与量化 M/S 决策全部自产，不依赖任何逐帧真值表。将源码中所有 `[100]` 逐帧表清零后 `verify.sh` 仍 20/20 PASS。96k/144k 的量化 M/S 决策复用华为 `CheckMS@0x1dbb8` 的 w22 判据，与 header ms_flag 严格互补。
+
 ## 构建与验证
 
 两种产物，同一份源码、同一组宏：
