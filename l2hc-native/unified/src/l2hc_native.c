@@ -37,6 +37,9 @@
 #define L2HC_FFTMDCT_MODE10 10
 #if CLEANROOM_FIX_96K_MDCT_FFT
 #include "hw_mdct960.h"
+#if CLEANROOM_FIX_48K_HW_MDCT_FFT
+#include "hw_mdct480.h"
+#endif
 #endif
 
 #ifndef M_PI

@@ -45,6 +45,9 @@ int AudioL2hcEncApply(void *encoder, L2hcEncIo *io) {
     }
 
     /* 2. Windowing and Fast MDCT on continuous raw L/R time-domain samples */
+#if CLEANROOM_FIX_48K_HW_MDCT_FFT
+    g_use_hw_mdct480 = (N == 480 && st->sample_rate == 44100);
+#endif
     float win_in[2 * L2HC_MAX_FRAME_SAMPLES];
     for (int ch = 0; ch < channels; ch++) {
 #if CLEANROOM_FIX_96K_ALIGN || CLEANROOM_FIX_48K_ALIGN

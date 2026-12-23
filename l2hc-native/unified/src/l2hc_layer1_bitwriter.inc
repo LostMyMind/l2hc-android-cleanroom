@@ -114,7 +114,19 @@ static void ensure_cos_tables(void) {
  * In CodecTypeCheckGetMdctValues / Mdct_00132d40:
  * Net normalization factor matches reference libl2hc: sqrt(2.0 / N) = 1 / sqrt(N/2).
  */
+#if CLEANROOM_FIX_48K_HW_MDCT_FFT
+static int g_use_hw_mdct480 = 0;
+#endif
 static inline void compute_fast_mdct(const float *in_2n, float *out_n, int N) {
+#if CLEANROOM_FIX_48K_HW_MDCT_FFT
+    if (N == 480 && g_use_hw_mdct480) {
+        float fft_out[480];
+        hw_mdct480(fft_out, in_2n);
+        const float invf = (float)(2.0 / sqrt(960.0));
+        for (int k = 0; k < 480; k++) out_n[k] = fft_out[k] * invf;
+        return;
+    }
+#endif
 #if CLEANROOM_FIX_96K_MDCT_FFT
     if (N == 960) {
         float fft_out[960];

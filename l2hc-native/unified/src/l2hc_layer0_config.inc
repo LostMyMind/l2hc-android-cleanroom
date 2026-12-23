@@ -650,6 +650,13 @@ static const int16_t HUAWEI_SF_96K[2][32] = {
 #define CLEANROOM_FIX_48K_ALIGN 0
 #endif
 
+/* 44.1kHz/N=480 exact Huawei FFT240 MDCT (hw_mdct480.h).
+ * Default 0 = original cos-table MDCT; enabled only for 44.1k in unified build.sh.
+ */
+#ifndef CLEANROOM_FIX_48K_HW_MDCT_FFT
+#define CLEANROOM_FIX_48K_HW_MDCT_FFT 0
+#endif
+
 /* 48k quantization input scale: Huawei quant spec = clean mdct_buf * 0.5,
  * same s20-vs-2/N relation as 96k (QUANTSPEC). Applied only at quant time,
  * not to SF/psy. Default 0 = original.

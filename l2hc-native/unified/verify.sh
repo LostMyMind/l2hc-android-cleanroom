@@ -53,6 +53,8 @@ check t1_144 "$PCMDIR/t1.pcm" 96000 960 144 100 cfc979d5efb9648cb7716760e1f4bf15
 
 # 44.1 kHz / N=480 原生 bit-exact（华为 SO 连续 16 帧真值）。
 check t1_44100 "/tmp/real_44100_N480.pcm" 44100 480 320 16 500538c2c7a21ea8bc65eb630f9f190a
+check t1_44100_640 "/tmp/real_44100_N480.pcm" 44100 480 640 16 d65f449f1617f2130e87e16cca49d62b
+check t1_44100_960 "/tmp/real_44100_N480.pcm" 44100 480 960 16 a2986092db62397f091b0dabf4b9d9c4
 
 # 88.2 kHz / N=960 原生 bit-exact（华为 SO 实测 16 帧，重采样 t1 PCM）。
 # 注意: PCM 由分析机 /tmp/real_88200_N960.pcm 提供；md5 为华为 SO 输出。
