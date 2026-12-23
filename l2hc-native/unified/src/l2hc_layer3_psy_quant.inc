@@ -2927,6 +2927,13 @@ static int joint_rough_bits(L2hcEncoderState *st, int ch, int gain, int frac) {
     const int16_t *sf_tbl = (st->frame_samples == 960)
         ? get_active_band_table(st) : NULL;
 #endif
+#if CLEANROOM_FIX_LO_ROUGH_SHARED_W
+    /* Huawei CountBitsRough@0x1ede0 uses one shared band-width table (x2)
+     * for both channels on the low-rate N=960 path; the per-channel ch_table
+     * only perturbs the BD array, not the rough bit-cost widths. */
+    if (st->frame_samples == 960 && st->bitrate_kbps < 300 && ch > 0)
+        tbl = get_ch_band_table(st, 0);
+#endif
     int active = 0;
     for (int b = 0; b < nbands; b++) {
         widths[b] = tbl[b + 1] - tbl[b];
