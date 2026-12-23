@@ -270,6 +270,15 @@
 #ifndef CLEANROOM_FIX_96K_FINALSTEP_LT
 #define CLEANROOM_FIX_96K_FINALSTEP_LT 0
 #endif
+/* Rough binary-search equality exit: Huawei EncodeMDCT 0x20310-0x2034c
+ * compares CountBitsRough+head against ec and exits immediately on equality
+ * (b.le -> b.ge), keeping the current gain without another demotion step.
+ * Legacy self stepped down on equality at every 16/8/4/2/1 pass, which
+ * desynchronised ch1 at 573/715 kbps. Default 0 keeps the default SO
+ * unchanged; 96k-only. */
+#ifndef CLEANROOM_FIX_96K_ROUGH_EQ_EXIT
+#define CLEANROOM_FIX_96K_ROUGH_EQ_EXIT 0
+#endif
 /* frac-demotion stop condition: Huawei stops lowering frac when rough bits
  * reach >= goal (equality keeps the current frac). Default 0 keeps legacy
  * `>` behaviour (default SO unchanged); 96k-only. */

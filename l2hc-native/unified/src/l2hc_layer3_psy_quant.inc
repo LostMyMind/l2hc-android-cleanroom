@@ -3556,10 +3556,19 @@ static void joint_scale_frac_search(L2hcEncoderState *st) {
          * an under-budget result steps down once and starts frac demotion. */
         {
             int enter_frac_demotion = 0;
+#if CLEANROOM_FIX_96K_ROUGH_EQ_EXIT
+            int equal_exit = 0;
+#endif
             while (step > 1) {
                 step >>= 1;
                 int bits = joint_rough_bits(st, ch, gain, frac);
-                if (bits > joint_exact_goal(st, ch)) {
+                int goal = joint_exact_goal(st, ch);
+#if CLEANROOM_FIX_96K_ROUGH_EQ_EXIT
+                /* Huawei 0x20318/0x2034c: rough == goal exits the binary
+                 * search immediately, keeping the current gain. */
+                if (st->frame_samples == 960 && bits == goal) { equal_exit = 1; break; }
+#endif
+                if (bits > goal) {
                     gain += step; if (gain > 23) gain = 23;
                 } else {
                     gain -= step; if (gain < -8) gain = -8;
@@ -3569,6 +3578,9 @@ static void joint_scale_frac_search(L2hcEncoderState *st) {
                 }
             }
 #if CLEANROOM_FIX_96K_ROUGH_FINALSTEP
+#if CLEANROOM_FIX_96K_ROUGH_EQ_EXIT
+            if (!equal_exit)
+#endif
             /* 6th Huawei decision at step==1: re-probe the converged gain;
              * if still under budget, demote once and start frac demotion. */
             if (st->frame_samples == 960) {

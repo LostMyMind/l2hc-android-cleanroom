@@ -13,7 +13,7 @@ TMP="${TMPDIR:-/tmp}/l2hc_sw_verify_$$"
 
 [ -x "$GF" ] || { echo "BUILD gen_frame_unified first (bash build.sh)"; exit 1; }
 DEFS="$(grep -oE '\-D[A-Za-z0-9_]+(=[^ \\]+)?' "$BUILD" | sort -u | tr '\n' ' ')"
-if ! gcc -O2 -ffp-contract=off $DEFS -I "$HERE" "$HERE/sw_clean.c" -o "$SW" -lm 2>/dev/null; then
+if ! gcc -O2 -ffp-contract=off $DEFS -I "$HERE" -I "$HERE/src" "$HERE/sw_clean.c" -o "$SW" -lm 2>/dev/null; then
   echo "BUILD_FAIL"; exit 1;
 fi
 mkdir -p "$TMP"
