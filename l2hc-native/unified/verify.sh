@@ -48,6 +48,11 @@ check s1 "$PCMDIR/48k_SIG1.pcm" 48000 480 640 32 4013011f20ff9cd569a258a0ad9d604
 check s2 "$PCMDIR/48k_SIG2.pcm" 48000 480 640 32 59dbb74309a5a7843e61aa3dec7ac6b2
 check sil "$PCMDIR/48k_sil.pcm" 48000 480 640 32 fc153856af0ad010d682d14ec361c979
 
+# 96-127 kbps / N=960 tier0 原生 bit-exact（t1 2 帧，华为 SO 真值）
+check t1_96 "$PCMDIR/t1.pcm" 96000 960 96 2 3e5235240f88ed391e15f48c4e74bacb
+check t1_100 "$PCMDIR/t1.pcm" 96000 960 100 2 df520245a4c2506e5463a1403baa7ce5
+check t1_127 "$PCMDIR/t1.pcm" 96000 960 127 2 2d45f4b1ed9a43b70d92022bf3e7c025
+
 # 144 kbps / N=960 原生 bit-exact（t1 100 帧）
 check t1_144 "$PCMDIR/t1.pcm" 96000 960 144 100 cfc979d5efb9648cb7716760e1f4bf15
 
