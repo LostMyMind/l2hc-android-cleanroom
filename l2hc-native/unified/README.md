@@ -21,6 +21,7 @@
 |---|---|---|
 | 96 kHz, N=960, br=320/640/960 | 96k 高码率路径 | golden 逐字节一致 |
 | 48 kHz, N=480, br=320/640 | 48k 路径 | golden 逐字节一致 |
+| 96 kHz, N=960, br=96..127 | tier0 低码率原生路径 | 32/32 档 2 帧华为 SO bit-exact；t1 96kbps 100 帧 96/100 |
 | 96 kHz, N=960, br=144 | 144k 原生路径 | `cfc979d5` bit-exact |
 | 44.1 kHz, N=480, br=320/640/960 | 44.1k + `hw_mdct480` 路径 | 华为 SO 连续 16/64 帧逐字节一致 |
 | 88.2 kHz, N=960, br=320 | 88.2k 路径 | `2e6dc32b` bit-exact |
@@ -48,8 +49,8 @@ bash build_so.sh                                        # 产出 libl2hc_unified
 bash verify_switch.sh ./build.sh /tmp/realmus/t1.pcm   # 144<->320 双向切换，2/2 PASS
 ```
 
-`verify.sh` 覆盖 96k 320/640/960、48k 320/640、96k/144、88.2k、44.1k
-320/640/960 共 17 项，实测 17/17 PASS；双向码率切换 2/2 PASS。
+`verify.sh` 覆盖 96k 96/100/127/144/320/640/960、48k 320/640、88.2k、44.1k
+320/640/960 共 20 项，实测 20/20 PASS；双向码率切换 2/2 PASS。
 
 构建宏已关闭三项 trace（`TRACE_LO_SEL`/`TRACE_ROUGH`/`TRACE_HWSF`），码流不变、17/17 仍全过。源码中其余少量裸 `fprintf` 是逆向期调试残留，仅写 stderr、不影响码流或功能。
 
