@@ -131,6 +131,18 @@ static inline float sf_ms_spec(float Lk, float Rk, int ch, int is_ms)
     return ((ch==0)?(Lk+Rk):(Lk-Rk))*0.25f;
 #endif
 }
+/* Huawei [cfg+0xf0] maxbin ladder vs bitrate (N=960): measured by
+ * LoCostParams3 hook on UpdateBandIdAndSF@0x1d220.  Passed to GetBandInfo
+ * and gates the SF/cost spectrum upper bound. */
+static int lo_rate_maxbin(L2hcEncoderState *st) {
+    int br = st->bitrate_kbps;
+    if (br <= 127) return 280;
+    if (br <= 191) return 320;
+    if (br <= 243) return 360;
+    if (br <= 299) return 400;
+    return 960;
+}
+
 static void lo_sf_spec_compute(L2hcEncoderState *st)
 {
 #if CLEANROOM_FIX_LO_SF_MSSPEC
@@ -175,7 +187,7 @@ static void lo_sf_spec_compute(L2hcEncoderState *st)
 #endif
     const float *L = st->mdct_buf[0], *R = st->mdct_buf[1];
 #if CLEANROOM_DUALPATH
-    const int maxbin = g_dual_wide ? st->frame_samples : CLEANROOM_FIX_LO_SF_SPEC_MAXBIN;
+    const int maxbin = g_dual_wide ? st->frame_samples : lo_rate_maxbin(st);
 #else
     const int maxbin = CLEANROOM_FIX_LO_SF_SPEC_MAXBIN;
 #endif
@@ -1212,7 +1224,7 @@ static void hw_cost_pass_v8(L2hcEncoderState *st, int t, int ch,
     for (int b=0;b<=x24;b++){
         float peak=1e-10f;
         int hi=tbl[b+1]; if(hi>st->frame_samples)hi=st->frame_samples;
-        for(int k=tbl[b];k<hi&&k<320;k++){ float a=fabsf(spec[k])*0.5f; if(a>peak)peak=a; }
+        for(int k=tbl[b];k<hi&&k<lo_rate_maxbin(st);k++){ float a=fabsf(spec[k])*0.5f; if(a>peak)peak=a; }
         int v=(int)ceilf(logf(peak)*1.4426950216293335f);
         if(v<-8)v=-8; if(v>23)v=23;
         sf[b]=v;
@@ -1375,7 +1387,9 @@ static void select_band_table_and_compute_sf(L2hcEncoderState *st) {
          * segment3 scalar loop (b=13..x24-1): w=max(1-bd*b,0.05)*bd clamp[1,4]
          * TAIL: den+=0.05*bd_last; num+=0.05*bd_last*fb_last+(bd_last<<flag)
          * Select t = argmin ch2 num/den; den = dumped frame-invariant table. */
-        int tier = (st->bitrate_kbps<=96)?0:(st->bitrate_kbps<=144)?1:(st->bitrate_kbps<=192)?2:3;
+        /* Tier boundaries follow Huawei maxbin ladder (280/320/360/400), not
+         * the old 96/144/192 bitrate cuts. */
+        int tier = (st->bitrate_kbps<=127)?0:(st->bitrate_kbps<=191)?1:(st->bitrate_kbps<=243)?2:3;
         float best_cost = 1e30f;
         for (int t = 0; t < 8; t++) {
             const int16_t *bd = HW_BD_TBL[t];

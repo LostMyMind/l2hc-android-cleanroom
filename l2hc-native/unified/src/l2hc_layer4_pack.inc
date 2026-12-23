@@ -702,7 +702,7 @@ static void pack_frame(L2hcEncoderState *st, L2hcBitWriter *w) {
 #define CLEANROOM_FIX_LO_HEADER 0
 #endif
 #if CLEANROOM_FIX_LO_HEADER
-#define L2HC_IS_LO_RATE(st) ((st)->frame_samples == 960 && (st)->bitrate_kbps < 320)
+#define L2HC_IS_LO_RATE(st) ((st)->frame_samples == 960 && (st)->bitrate_kbps < 300)
 #else
 #define L2HC_IS_LO_RATE(st) 0
 #endif
@@ -812,7 +812,7 @@ static void pack_frame(L2hcEncoderState *st, L2hcBitWriter *w) {
     } else
 #endif
 #if CLEANROOM_FIX_LO_BITRATE_FLAG
-    bw_write(w, (st->bitrate_kbps < 320) ? 1 : 0, 1);
+    bw_write(w, (st->bitrate_kbps < 300) ? 1 : 0, 1);
 #else
     bw_write(w, 0, 1);
 #endif
