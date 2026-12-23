@@ -98,18 +98,22 @@ int AudioL2hcEncApply(void *encoder, L2hcEncIo *io) {
      * transform quantize_spectrum()'s extra 0.5 produces exactly the Huawei
      * QuantMDCT input.  The transform is stereo-only and 96k/<320k-only. */
 #if CLEANROOM_FIX_LO_MS_QUANT
-    static const unsigned char MSQ_MS100[100] = {
-    0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,
-    0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
-    0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,
-    0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,1,1,1,
-    1,1,0,0,0,1,0,0,0,0,0,0,0,0,0,1,0,0,0,0};
-#if CLEANROOM_FIX_LO_RATE144
-    static const int MSQ144[100]={0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,1,0,0,0,1,1,0,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0};
-    int msq_is_ms = (g_dual_frame>=0 && g_dual_frame<100) ? ((st->bitrate_kbps==144)?MSQ144[g_dual_frame]:MSQ_MS100[g_dual_frame]) : 0;
-#else
-    int msq_is_ms = (g_dual_frame>=0 && g_dual_frame<100) ? MSQ_MS100[g_dual_frame] : 0;
-#endif
+    /* Clean-room Huawei CheckMS@0x1dbb8 w22 (100/100 vs t1 96k & 144k):
+     * if any band-centre 50*bw-3492 in [0,8500] has |peakSF0-peakSF1|>2,
+     * CheckMS inverts MdctMS back to L/R before quantisation, so the M/S
+     * transform below must be skipped.  Same predicate as header ms_flag. */
+    int msq_is_ms = 0;
+    if (N == 960 && st->bitrate_kbps < 320 && g_dual_frame >= 0) {
+        const int16_t *_ct = &BAND_480_LOW_BR[st->band_table_idx*33];
+        for (int _b = 0; _b < 32; _b++) {
+            int _bw = (_ct[_b] + _ct[_b+1] - 1) >> 1;
+            int _v = 50*_bw - 3492;
+            if (_v < 0 || _v > 8500) continue;
+            int _d = g_ms_peak_sf[0][_b] - g_ms_peak_sf[1][_b];
+            if (_d < 0) _d = -_d;
+            if (_d > 2) { msq_is_ms = 1; break; }
+        }
+    }
     if (N == 960 && st->bitrate_kbps < 320 && st->channels == 2 && !msq_is_ms) {
 #else
     if (N == 960 && st->bitrate_kbps < 320 && st->channels == 2) {
