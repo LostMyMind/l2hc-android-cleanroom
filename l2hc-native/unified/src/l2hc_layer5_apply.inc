@@ -46,7 +46,9 @@ int AudioL2hcEncApply(void *encoder, L2hcEncIo *io) {
 
     /* 2. Windowing and Fast MDCT on continuous raw L/R time-domain samples */
 #if CLEANROOM_FIX_48K_HW_MDCT_FFT
-    g_use_hw_mdct480 = (N == 480 && st->sample_rate == 44100);
+    /* Huawei Mdct@0x16670 (FFT240 chain) is used for every N=480 frame;
+     * 48 kHz and 44.1 kHz share the exact same transform. */
+    g_use_hw_mdct480 = (N == 480);
 #endif
     float win_in[2 * L2HC_MAX_FRAME_SAMPLES];
     for (int ch = 0; ch < channels; ch++) {
@@ -201,7 +203,11 @@ int AudioL2hcEncApply(void *encoder, L2hcEncIo *io) {
 #endif
                     if (a > peak) peak = a;
                 }
-                int sf = (int)(
+                /* Huawei GetScaleFactor@0x1d128 computes ceil(log2(pk)) on
+                 * half-scale spectrum; self stores 2x spectrum, so floor(log2)
+                 * of the stored peak is the exact match.  Truncation toward
+                 * zero would give +1 on negative scale factors. */
+                int sf = (int)floorf(
 #if CLEANROOM_FIX_96K_SFLOG2
                 log2f(peak)
 #else

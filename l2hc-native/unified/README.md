@@ -81,7 +81,8 @@ bash verify_switch.sh ./build.sh /tmp/realmus/t1.pcm   # 144<->320 双向切换�
 
 ## 采样率收敛状态
 
-- **96 kHz / N=960、48 kHz / N=480、144 kbps**：全部 bit-exact 对齐华为 SO。
+- **96 kHz / N=960（144/320/640/960 kbps）、88.2 kHz / N=960（320 kbps）、44.1 kHz / N=480（320/640/960 kbps）**：华为 SO bit-exact 且原生自产（无逐帧真值表依赖）。
+- **48 kHz / N=480（320/640 kbps）**：华为 SO bit-exact 且原生自产。三信号（SIG1/SIG2/sil）× 两档码率 96 帧全量逐字节一致；真实 48k 音乐 16 帧亦逐字节一致。收敛由四处统一 N=480 的算法修复达成（见下节）。
 - **88.2 kHz / N=960**：已 bit-exact 对齐华为 SO（16/16 帧 diff=0，`2e6dc32b`）。修复两处：
   1. `layer3_psy_quant.inc` band 表选择阈值由 `sample_rate>=96000` 改为 `>=88200`，
      使 88.2k/N960 走 `BAND_960` 而非 `BAND_480`（华为实测）。
@@ -91,10 +92,11 @@ bash verify_switch.sh ./build.sh /tmp/realmus/t1.pcm   # 144<->320 双向切换�
   全部逐字节一致。320k 收敛由三处修复达成：
   1. `layer2_api.inc` 预算：44.1k 由 `frame_ms`×bitrate（3520）改为精确帧长×8（3480），
      即华为 gain 搜索目标 3473 + self 计数器多出的 7 个头部 bit。
-  2. `layer4_pack.inc`：`optimize_and_quantize` 为 44.1k 复刻华为 `EncodeMDCT`
+  2. `layer4_pack.inc`：`optimize_and_quantize` 为 N=480 复刻华为 `EncodeMDCT`
      0x20200-0x205c8 两段式 gain 搜索（stage A 粗 bit 二分 + frac 降权，
-     stage B 精 bit 递增 frac 收敛），并同步写入 `st->frac_gain` 后再量化。
-  3. `layer3_psy_quant.inc`：`huawei_diff_sf_flag_perch` 在 44.1k 复刻华为
+     stage B 精 bit 递增 frac 收敛），每轮同步写入 `st->global_gain` 与
+     `st->frac_gain` 后再量化。
+  3. `layer3_psy_quant.inc`：`huawei_diff_sf_flag_perch` 在 N=480 复刻华为
      `CheckDiffSF@0x1e730`，检查全部声道、相邻 SF 对 b=1..30（|diff|>=7 置 0）。
   640/960 kbps 的残差根因是 MDCT 浮点精度：华为 `TransfromTime2Freq` 调用
   `Mdct@0x16670`（FFT240 链），输出再乘 `f32(2/sqrt(960))`；而 self 原用 float32
@@ -102,8 +104,17 @@ bash verify_switch.sh ./build.sh /tmp/realmus/t1.pcm   # 144<->320 双向切换�
   F1 ch0 bin194：华为 7275.998 → q=909，self 7276.004 → q=910）。
   新增 `src/hw_mdct480.h`（clean-room 逐阶段复刻，对华为运行时 dump 五级全 0 diff：
   pretwiddle → permute+FFT10 → TwiddleFFT10X8 → TwiddleFFT80X3 → post），
-  由 `CLEANROOM_FIX_48K_HW_MDCT_FFT`（仅 44.1k 启用）切换，彻底消除量化边界分歧。
+  由 `CLEANROOM_FIX_48K_HW_MDCT_FFT`（全部 N=480 启用）切换，彻底消除量化边界分歧。
   `verify.sh` 已加入 44.1k 320/640/960 三档连续 16 帧回归。
+- **48 kHz / N=480（320/640 kbps）**：复用上述 N=480 MDCT/两段式 gain 搜索/
+  全局 diff_sf 规则，另补两处精确标度修复：
+  1. `layer5_apply.inc` `CheckMS` 的 `sf_ms` 用 `floorf(logf(peak)*log2(e))` 代替
+     强转取整。华为 `GetScaleFactor@0x1d128` 对半幅谱取 `ceil(log2(pk))`；
+     self 存储 2× 谱，故 `floor(log2(peak))` 等价，而 C 强转对负值向零截断
+     会使高频 SF 偏高 1，导致 rough 计数多 ~1082 bit、F1 gain 失步。
+  2. `g_use_hw_mdct480 = (N == 480)` 不再限定 44.1k：华为 FFT240 链对 48k
+     同样适用，MDCT 高频底噪由 ~0.5 降至 5e-5，消除 SF 高频段偏差。
+  `verify.sh` 48k 6 项已改为华为 SO 真值；SIG1/SIG2/sil 96 帧全量 diff=0。
 
 默认 SO 红线 `cfcaa2` 不受采样率修复影响（独立 NDK 空宏构建）。
 

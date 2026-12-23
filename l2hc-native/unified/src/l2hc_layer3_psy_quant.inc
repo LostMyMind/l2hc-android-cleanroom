@@ -2802,7 +2802,9 @@ static int huawei_lo_reservoir_head(L2hcEncoderState *st) {
  * b=1..30 (abs diff >= 7 fails) on the N=480 path; preserve the legacy
  * single-channel check for N=960. */
 static int huawei_diff_sf_flag_perch(L2hcEncoderState *st, int ch) {
-    if (st->frame_samples == 480 && st->sample_rate == 44100) {
+    /* Huawei CheckDiffSF@0x1e730: the diff_sf mode is a frame-wide decision
+     * across all channels (b=1..30), not an independent per-channel choice. */
+    if (st->frame_samples == 480) {
         for (int c = 0; c < st->channels; c++) {
             for (int b = 1; b < L2HC_NUM_BANDS - 1; b++) {
                 int d = st->scale_factors[c][b] - st->scale_factors[c][b-1];

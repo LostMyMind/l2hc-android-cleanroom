@@ -1,6 +1,6 @@
 static void optimize_and_quantize(L2hcEncoderState *st) {
 #if CLEANROOM_FIX_48K_HW_GAIN
-    if (st->sample_rate == 44100 && st->frame_samples == 480 && st->bitrate_kbps >= 320) {
+    if (st->frame_samples == 480 && st->bitrate_kbps >= 320) {
         /* Huawei EncodeMDCT 0x20200-0x205c8 two-stage gain search:
          * stage A binary-searches gain on rough bits (step 32..1), then
          * demotes frac until rough exceeds goal; stage B refines frac upward
@@ -29,6 +29,7 @@ static void optimize_and_quantize(L2hcEncoderState *st) {
         st->global_gain = g;
         st->frac_gain = fg;
         for (;;) {
+            st->global_gain = g;
             st->frac_gain = fg;
             for (int ch = 0; ch < st->channels; ch++) {
                 set_bdqs_scale(st, ch, g);
