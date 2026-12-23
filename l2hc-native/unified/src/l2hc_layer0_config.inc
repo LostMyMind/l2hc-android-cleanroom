@@ -1020,12 +1020,18 @@ static const int16_t HUAWEI_SF_96K[2][32] = {
 #ifndef CLEANROOM_FIX_96K_PSY_THR_RUNTIME
 #define CLEANROOM_FIX_96K_PSY_THR_RUNTIME 0
 #endif
+/* Huawei GetScaleFactor on 48k/N=480 uses floor(log2(peak)); C truncation
+ * toward zero overestimates negative scale factors by 1, skewing both the
+ * band-table cost and the CheckMS cost_lr/cost_ms comparison. */
+#ifndef CLEANROOM_FIX_48K_SF_FLOOR
+#define CLEANROOM_FIX_48K_SF_FLOOR 0
+#endif
 #if CLEANROOM_FIX_96K_PSY_THR_RUNTIME
 /* Huawei UpdateBandIdAndSF@0x1da28 cost min-clamp: thr = min(0, 4 - br/100),
  * i.e. 0 for br<=499, -1 at 500..599, -2 at 600..699, ..., -5 at 900..996.
  * Verified by runtime hook and full 901-bitrate sweep (EXACT 377 -> 676/901). */
 #define L2HC96_PSY_THR_OF(st) \
-    ((st)->frame_samples == 960 ? \
+    (((st)->frame_samples == 960 || (st)->frame_samples == 480) ? \
         ((4 - (st)->bitrate_kbps / 100) > 0 ? 0 : (4 - (st)->bitrate_kbps / 100)) : \
         CLEANROOM_FIX_96K_PSY_COST_THR)
 #else

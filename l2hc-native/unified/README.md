@@ -20,7 +20,7 @@
 | 配置 | 路径 | 结果 |
 |---|---|---|
 | 96 kHz, N=960, br=320/640/960 | 96k 高码率路径 | golden 逐字节一致 |
-| 48 kHz, N=480, br=320/640 | 48k 路径 | golden 逐字节一致 |
+| 48 kHz, N=480, br=320/640/960 | 48k 路径 | golden 逐字节一致（含 960k SIG1/SIG2/sil 32 帧） |
 | 96 kHz, N=960, br=96..299 | flag=1 低码率原生路径 | 96–299 全档 2 帧华为 SO bit-exact；t1 96kbps 100 帧 `bf95c9d6` bit-exact |
 | 96 kHz, N=960, br=300..996 | flag=0 Common 原生路径 | 除 573、715 两档外全 bit-exact（899/901 全区间） |
 | 96 kHz, N=960, br=144 | 144k 原生路径 | `cfc979d5` bit-exact |
@@ -29,9 +29,9 @@
 
 `set_bdqs_scale` / `lo_active_bands` / cost / SF / 打包等关键决策点均以运行时码率守卫，不在编译期锁定。
 
-**零逐帧注入**：所有常见码率（96/144/320/640/960）的选表、SF、BD/QS、gain/frac、header ms 与量化 M/S 决策全部自产，不依赖任何逐帧真值表。将源码中所有 `[100]` 逐帧表清零后 `verify.sh` 仍 20/20 PASS。96k/144k 的量化 M/S 决策复用华为 `CheckMS@0x1dbb8` 的 w22 判据，与 header ms_flag 严格互补。
+**零逐帧注入**：所有常见码率（96/144/320/640/960）的选表、SF、BD/QS、gain/frac、header ms 与量化 M/S 决策全部自产，不依赖任何逐帧真值表。将源码中所有 `[100]` 逐帧表清零后 `verify.sh` 仍 23/23 PASS。96k/144k 的量化 M/S 决策复用华为 `CheckMS@0x1dbb8` 的 w22 判据，与 header ms_flag 严格互补。
 
-**非标准边界**：96 kHz/N960 合成信号 `/tmp/t1_96000_N960.pcm` 在 320/480/640/800 kbps 均华为 SO bit-exact（640k 的 ch0 残差按预算补零，`CLEANROOM_FIX_96K_RES_BUDGET_FILL`）；960k 该信号余 1 bit、t1 全区间余 573/715 两档、48 kHz/N480 960k 未闭环。
+**非标准边界**：96 kHz/N960 合成信号 `/tmp/t1_96000_N960.pcm` 在 320/480/640/800 kbps 均华为 SO bit-exact（640k 的 ch0 残差按预算补零，`CLEANROOM_FIX_96K_RES_BUDGET_FILL`）；960k 该信号余 1 bit、t1 全区间余 573/715 两档。
 
 ## 构建与验证
 
@@ -54,8 +54,8 @@ bash build_so.sh                                        # 产出 libl2hc_unified
 bash verify_switch.sh ./build.sh /tmp/realmus/t1.pcm   # 144<->320 双向切换，2/2 PASS
 ```
 
-`verify.sh` 覆盖 96k 96/100/127/144/320/640/960、48k 320/640、88.2k、44.1k
-320/640/960 共 20 项，实测 20/20 PASS；双向码率切换 2/2 PASS。
+`verify.sh` 覆盖 96k 96/100/127/144/320/640/960、48k 320/640/960、88.2k、44.1k
+320/640/960 共 23 项，实测 23/23 PASS；双向码率切换 2/2 PASS。
 
 构建宏已关闭三项 trace（`TRACE_LO_SEL`/`TRACE_ROUGH`/`TRACE_HWSF`），码流不变、17/17 仍全过。源码中其余少量裸 `fprintf` 是逆向期调试残留，仅写 stderr、不影响码流或功能。
 

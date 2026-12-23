@@ -1545,6 +1545,14 @@ static void select_band_table_and_compute_sf(L2hcEncoderState *st) {
                     if (a > peak) peak = a;
                 }
                 int sf = (int)(
+#if CLEANROOM_FIX_48K_SF_FLOOR
+                    N == 480 ?
+#if CLEANROOM_FIX_96K_SFLOG2
+                    floorf(log2f(peak)) :
+#else
+                    floorf(logf(peak) * 1.4426950408889634f) :
+#endif
+#endif
 #if CLEANROOM_FIX_96K_SFLOG2
                 log2f(peak)
 #else
@@ -1713,11 +1721,15 @@ static void select_band_table_and_compute_sf(L2hcEncoderState *st) {
                 float a = fabsf(spec[k]);
                 if (a > peak) peak = a;
             }
-            int sf = (int)(logf(peak) * 1.4426950408889634f
+            int sf = (int)(
+#if CLEANROOM_FIX_48K_SF_FLOOR
+                (N == 480) ? floorf(logf(peak) * 1.4426950408889634f) :
+#endif
+                (logf(peak) * 1.4426950408889634f
 #if CLEANROOM_FIX_96K_HFSF
                 - ((N == 960 && b >= 8) ? 1.0f : 0.0f)
 #endif
-            );
+                ));
 #if CLEANROOM_FIX_96K_HWSF
             if (N == 960) {
 #if CLEANROOM_FIX_LO_SF_960
