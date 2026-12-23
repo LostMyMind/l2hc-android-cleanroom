@@ -154,6 +154,12 @@ static const short K_IDX[5] = { 5, 7, 9, 1, 3 };
 #ifndef L2HC_HW960_TWIDDLE_HW_BITS
 #define L2HC_HW960_TWIDDLE_HW_BITS 0
 #endif
+#ifndef L2HC_HW960_TW120_TWOLEVEL
+#define L2HC_HW960_TW120_TWOLEVEL 0
+#endif
+#ifndef L2HC_HW960_TW40X3_HW_GROUP
+#define L2HC_HW960_TW40X3_HW_GROUP 0
+#endif
 #if L2HC_HW960_TWIDDLE_HW_BITS
 static const double K_SC[3] = { 0.98768834059513777, 0.99862953475457383, 0.999914327574007 };
 static const double K_SS[3] = { -0.15643446504023087, -0.052335956242943828, -0.01308959557134444 };
@@ -313,6 +319,21 @@ static void hw_tw_40x3(int count, int base, const double *tr, const double *ti,
         double x2r=(double)re[i+2*s],x2i=(double)im[i+2*s];
         double a1r=tr[1]*x1r-ti[1]*x1i, a1i=tr[1]*x1i+ti[1]*x1r;
         double a2r=tr[2]*x2r-ti[2]*x2i, a2i=tr[2]*x2i+ti[2]*x2r;
+#if L2HC_HW960_TW40X3_HW_GROUP
+        /* Huawei TwiddleFFT40X3@0x14118-0x14230 double-precision grouping:
+         * o0 sums (a1+a2) before x0; the stride-80 pair uses the common
+         * (x0 - 0.5*S/T) head with W3I*(a1i-a2i) / W3I*(a1r-a2r).
+         * The flat left-to-right sums below differ by 1 ULP on re[30] and
+         * im[330] at F14 (96000/N960/960k), crossing the quantizer boundary
+         * at k=59. */
+        double S = a1r + a2r, T = a1i + a2i;
+        re[i] = (float)(S + x0r);
+        im[i] = (float)(T + x0i);
+        re[i+s] = (float)(x0r + (-0.5*a1r + W3I*a1i) + (-0.5*a2r - W3I*a2i));
+        im[i+s] = (float)(x0i + (-0.5*a1i - W3I*a1r) + (-0.5*a2i + W3I*a2r));
+        re[i+2*s] = (float)((x0r - 0.5*S) - W3I*(a1i - a2i));
+        im[i+2*s] = (float)((x0i - 0.5*T) + W3I*(a1r - a2r));
+#else
         // out0 = x0 + a1 + a2
         re[i]   = (float)(x0r + a1r + a2r);
         im[i]   = (float)(x0i + a1i + a2i);
@@ -323,6 +344,7 @@ static void hw_tw_40x3(int count, int base, const double *tr, const double *ti,
         // W*a1 + W2*a2
         re[i+2*s] = (float)(x0r + (-0.5*a1r - W3I*a1i) + (-0.5*a2r + W3I*a2i));
         im[i+2*s] = (float)(x0i + (-0.5*a1i + W3I*a1r) + (-0.5*a2i - W3I*a2r));
+#endif
     }
 }
 
@@ -342,10 +364,24 @@ static void hw_tw_120x4(int count, int base, const double *tr, const double *ti,
         double a1r=tr[1]*x1r-ti[1]*x1i, a1i=tr[1]*x1i+ti[1]*x1r;
         double a2r=tr[2]*x2r-ti[2]*x2i, a2i=tr[2]*x2i+ti[2]*x2r;
         double a3r=tr[3]*x3r-ti[3]*x3i, a3i=tr[3]*x3i+ti[3]*x3r;
+#if L2HC_HW960_TW120_TWOLEVEL
+        /* Huawei TwiddleFFT120X4@0x1447c-0x14498: two-level radix-4 DIT
+         * pairing (X0,X2) and (X1,X3) before combining, in double precision
+         * without FMA.  The flat left-to-right sums below differ by 1 ULP
+         * on 4/960 outputs at F14 (96000/N960/960k), crossing the quantizer
+         * rounding boundary at k=59. */
+        double t0r=r0+a2r, t0i=i0+a2i, t1r=r0-a2r, t1i=i0-a2i;
+        double t2r=a1r+a3r, t2i=a1i+a3i, t3r=a1r-a3r, t3i=a1i-a3i;
+        double o0r=t0r+t2r, o0i=t0i+t2i;
+        double o1r=t1r+t3i, o1i=t1i-t3r;
+        double o2r=t0r-t2r, o2i=t0i-t2i;
+        double o3r=t1r-t3i, o3i=t1i+t3r;
+#else
         double o0r=r0+a1r+a2r+a3r, o0i=i0+a1i+a2i+a3i;
         double o1r=r0+a1i-a2r-a3i, o1i=i0-a1r-a2i+a3r;
         double o2r=r0-a1r+a2r-a3r, o2i=i0-a1i+a2i-a3i;
         double o3r=r0-a1i-a2r+a3i, o3i=i0+a1r-a2i-a3r;
+#endif
         k = 2 * i;
         out[k+0]   = (float)o0r; out[k+1]   = (float)o0i;
         out[k+2*s] = (float)o1r; out[k+2*s+1] = (float)o1i;
