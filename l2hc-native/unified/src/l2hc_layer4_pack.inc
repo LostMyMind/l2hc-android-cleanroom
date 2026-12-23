@@ -453,6 +453,14 @@ static void pack_mdct_res_ch(L2hcEncoderState *st, L2hcBitWriter *w, int only_ch
 #endif
         /* Huawei PackMDCTRes residual only emits the bd<1 has_energy/sign path. */
     }
+#if CLEANROOM_FIX_96K_RES_BUDGET_FILL
+    if (only_ch == 0 && st->frame_samples == 960) {
+        int pad = budget - (w->total_bits - start_bit);
+        int avail = st->target_frame_bits - w->total_bits;
+        if (pad > avail) pad = avail;
+        while (pad > 0) { int n = pad > 64 ? 64 : pad; bw_write(w, 0ULL, n); pad -= n; }
+    }
+#endif
 }
 #endif
 

@@ -309,6 +309,12 @@
 #ifndef CLEANROOM_FIX_96K_RES_BUDGET_HW_MAX
 #define CLEANROOM_FIX_96K_RES_BUDGET_HW_MAX 255
 #endif
+/* Huawei PackMDCTRes consumes exactly its ch0 residual budget: when the ranked
+ * band walk exhausts before the budget is full, the remaining bits are written
+ * as zeros before the ch1 residual segment starts. */
+#ifndef CLEANROOM_FIX_96K_RES_BUDGET_FILL
+#define CLEANROOM_FIX_96K_RES_BUDGET_FILL 0
+#endif
 /* Huawei PackMDCTRes bd>=1 has decision (0x20794-0x207e8):
  *   thr = 2^(sf-bd) * (s11 + q),  s11 = (bd==1)?0.125:0
  * where sf-bd is the quant_scale. Clean historically used a fixed 65536*q
