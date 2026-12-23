@@ -1015,9 +1015,12 @@ static const int16_t HUAWEI_SF_96K[2][32] = {
 #define CLEANROOM_FIX_96K_PSY_THR_RUNTIME 0
 #endif
 #if CLEANROOM_FIX_96K_PSY_THR_RUNTIME
+/* Huawei UpdateBandIdAndSF@0x1da28 cost min-clamp: thr = min(0, 4 - br/100),
+ * i.e. 0 for br<=499, -1 at 500..599, -2 at 600..699, ..., -5 at 900..996.
+ * Verified by runtime hook and full 901-bitrate sweep (EXACT 377 -> 676/901). */
 #define L2HC96_PSY_THR_OF(st) \
     ((st)->frame_samples == 960 ? \
-        ((st)->bitrate_kbps >= 960 ? -5 : ((st)->bitrate_kbps >= 640 ? -2 : 0)) : \
+        ((4 - (st)->bitrate_kbps / 100) > 0 ? 0 : (4 - (st)->bitrate_kbps / 100)) : \
         CLEANROOM_FIX_96K_PSY_COST_THR)
 #else
 #define L2HC96_PSY_THR_OF(st) (CLEANROOM_FIX_96K_PSY_COST_THR)
