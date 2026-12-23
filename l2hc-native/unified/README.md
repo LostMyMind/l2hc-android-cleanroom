@@ -31,6 +31,8 @@
 
 **零逐帧注入**：所有常见码率（96/144/320/640/960）的选表、SF、BD/QS、gain/frac、header ms 与量化 M/S 决策全部自产，不依赖任何逐帧真值表。将源码中所有 `[100]` 逐帧表清零后 `verify.sh` 仍 20/20 PASS。96k/144k 的量化 M/S 决策复用华为 `CheckMS@0x1dbb8` 的 w22 判据，与 header ms_flag 严格互补。
 
+**非标准边界**：96 kHz/N960 合成信号 `/tmp/t1_96000_N960.pcm` 在 320/480/640/800 kbps 均华为 SO bit-exact（640k 的 ch0 残差按预算补零，`CLEANROOM_FIX_96K_RES_BUDGET_FILL`）；960k 该信号余 1 bit、t1 全区间余 573/715 两档、48 kHz/N480 960k 未闭环。
+
 ## 构建与验证
 
 两种产物，同一份源码、同一组宏：
