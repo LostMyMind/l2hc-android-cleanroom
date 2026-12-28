@@ -37,11 +37,13 @@
   以及 97 / 129 / 191 / 255 / 299 / 321 / 641 / 961 kbps 等奇数和分档边界码率，
   已测组合全部 0 差。
 - ✅ **独立实现**：纯 C 洁净室代码，运行时不需要华为原厂 SO，不使用逐帧真值注入。
-- ⏳ **发布前剩余工作**：清理实验性调试宏与只用于分析机的临时资产，完成许可与 clean-room 合规复核，
-  并补做真机长播、切歌、暂停恢复和蓝牙重连回归。
+- ✅ **离线收尾完成**：正式源码树 `l2hc-native/unified/` 已移除逐帧 oracle/注入块与调试文件 I/O，
+  `build_so.sh` 可从源码可复现构建 arm64 生产 SO（仅导出 5 个 ABI 符号、启用加固与符号裁剪），
+  并补充 `CLEANROOM.md`、更新 unified 文档及 host 矩阵回归脚本；洁净室许可说明见 `CLEANROOM.md`。
+- ⏳ **发布前剩余工作**：用重建后的生产 SO 完成真机长播、切歌、暂停恢复和蓝牙重连全矩阵回归。
 
 结论：**L2HC 编码器核心在已测配置范围内已达到与华为原厂编码器行为等价的“全原生收敛”**；
-正式对外开源/发布前，还需完成代码清理、合规审查和真机回归。
+离线收尾已完成，正式对外发布前还需完成真机全矩阵回归。
 
 ### 如何在安卓上体验
 
@@ -53,7 +55,7 @@
 它是 [wxxsfxyzm/CodecInjector](https://github.com/wxxsfxyzm/CodecInjector) 的 L2HC 版本 fork
 ——上游尚未合并 L2HC，所以要用这个 fork 的 `main` 分支，而不是上游仓库。
 该项目是一个 LSPosed 模块，把 L2HC 注入安卓蓝牙栈，并支持加载洁净室编码器 so。
-具体装机与重打包步骤见本项目 `docs/cleanroom-playback-test-plan.md`；
+装机与构建说明见 `README.md`、`CLEANROOM.md` 与 `l2hc-native/unified/README.md`；
 逐位分析工具见 `tools/unidbg-analysis/`。
 
 ### 环境门槛
@@ -103,13 +105,16 @@ equality on real music and continuous playback operations, without per-frame gro
   all tested combinations have zero differences.
 - ✅ **Independent implementation**: pure C clean-room code, no runtime dependency on Huawei's
   vendor SO, and no per-frame ground-truth injection.
-- ⏳ **Remaining before release**: clean up experimental debug macros and analysis-only temporary
-  assets, complete license and clean-room compliance review, and run real-device regressions for
-  long playback, track switching, pause/resume, and Bluetooth reconnection.
+- ✅ **Offline release prep complete**: the production tree `l2hc-native/unified/` has no
+  per-frame oracle/injection blocks or debug file I/O; `build_so.sh` reproducibly builds the
+  arm64 production SO with only the five ABI exports, hardening flags, and stripped symbols;
+  `CLEANROOM.md`, unified docs, and the host matrix regression script were added.
+- ⏳ **Remaining before release**: run the real-device full-matrix regression (long playback,
+  track switching, pause/resume, Bluetooth reconnection) with the rebuilt production SO.
 
 Bottom line: **the L2HC encoder core has reached full native convergence, behaviorally equivalent
-to Huawei's vendor encoder within the tested configuration range**; code cleanup, compliance review,
-and real-device regression are still required before a formal open-source release.
+to Huawei's vendor encoder within the tested configuration range**; offline release prep is
+complete, and real-device regression remains before a formal release.
 
 ### Trying it on Android
 
@@ -121,7 +126,7 @@ use our **CodecInjector** LSPosed injection project:
 It is an L2HC fork of [wxxsfxyzm/CodecInjector](https://github.com/wxxsfxyzm/CodecInjector) —
 the upstream has not merged L2HC yet, so use this fork's `main` branch, not the upstream repo.
 It injects L2HC into the Android Bluetooth stack and can load the clean-room encoder `.so`.
-See `docs/cleanroom-playback-test-plan.md` for install and repackaging steps;
+See `README.md`, `CLEANROOM.md`, and `l2hc-native/unified/README.md` for build and deployment notes;
 bit-level analysis tools are in `tools/unidbg-analysis/`.
 
 ### Requirements

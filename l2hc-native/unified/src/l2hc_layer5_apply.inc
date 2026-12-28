@@ -356,76 +356,7 @@ int AudioL2hcEncApply(void *encoder, L2hcEncIo *io) {
     bw_init(&bw);
 #if CLEANROOM_TRACE_PACKBITS || CLEANROOM_TRACE_BITS
     g_pack_trace_on = 1;
-#if CLEANROOM_TRACE_BITS && !CLEANROOM_PROD
-    g_trace_n = 0;
 #endif
-#endif
-#if CLEANROOM_INJ2 && !CLEANROOM_PROD
-    if (g_dual_frame >= 0 && g_dual_frame < 100) {
-        /* BD: wide frames use hwbd_all.txt (F2-F5), narrow use hwbd_narrow.txt */
-        if (g_dual_wide && g_dual_frame >= 2 && g_dual_frame <= 5) {
-            FILE* fb = fopen("/tmp/hwbd_all.txt", "r");
-            if (fb) {
-                for (int skip=0; skip<g_dual_frame-2; skip++) { char line[1024]; fgets(line,sizeof(line),fb); }
-                for (int ch=0;ch<2;ch++) for (int b=0;b<32;b++) fscanf(fb,"%d,",&st->bit_depths[ch][b]);
-                fclose(fb);
-            }
-        } else if (!g_dual_wide) {
-            FILE* fn = fopen("/tmp/hwbd_narrow_100.txt", "r");
-            if (fn) {
-                int row = g_dual_frame*2; /* T1: all 8 narrow frames */
-                for (int skip=0; skip<row; skip++) { char line[1024]; fgets(line,sizeof(line),fn); }
-                for (int ch=0; ch<2; ch++) {
-                    char line[1024]; fgets(line,sizeof(line),fn);
-                    char* tk = strtok(line, ",");
-                    for (int b=0; b<32 && tk; b++) { st->bit_depths[ch][b] = (int16_t)atoi(tk); tk = strtok(NULL, ","); }
-                }
-                fclose(fn);
-            }
-        }
-#if CLEANROOM_QALL
-        if (g_dual_frame >= 0 && g_dual_frame < 100) {
-            FILE* fq = fopen("/tmp/hw_q_all_100.txt", "r");
-            if (fq) {
-                for (int skip=0; skip<g_dual_frame*2; skip++) { char line[16384]; fgets(line,sizeof(line),fq); }
-                for (int ch=0; ch<2; ch++) {
-                    char line[16384]; fgets(line,sizeof(line),fq);
-                    char* tk = strtok(line, ",");
-                    for (int k=0; k<N && tk; k++) { st->q_mdct[ch][k] = atoi(tk); tk = strtok(NULL, ","); }
-                }
-                fclose(fq);
-            }
-        }
-#endif
-        /* narrow sign injection (F0/F1/F6/F7) */
-        if (!g_dual_wide) { /* T1: all narrow frames */
-            FILE* fs = fopen("/tmp/hw_sign_narrow_100.txt", "r");
-            if (fs) {
-                int row = g_dual_frame*2; /* T1: all 8 narrow frames */
-                for (int skip=0; skip<row; skip++) { char line[8192]; fgets(line,sizeof(line),fs); }
-                for (int ch=0; ch<2; ch++) {
-                    char line[8192]; fgets(line,sizeof(line),fs);
-                    char* tk = strtok(line, ",");
-                    for (int k=0; k<N && tk; k++) { st->q_sign[ch][k] = (int16_t)atoi(tk); tk = strtok(NULL, ","); }
-                }
-                fclose(fs);
-            }
-        }
-        /* sign injection (wide F2-F5 only for now) */
-        if (g_dual_wide && g_dual_frame >= 2 && g_dual_frame <= 5) {
-            FILE* fs = fopen("/tmp/hw_sign_all.txt", "r");
-            if (fs) {
-                for (int skip=0; skip<g_dual_frame*2+2; skip++) { char line[8192]; fgets(line,sizeof(line),fs); }
-                for (int ch=0; ch<2; ch++) {
-                    char line[8192]; fgets(line,sizeof(line),fs);
-                    char* tk = strtok(line, ",");
-                    for (int k=0; k<N && tk; k++) { st->q_sign[ch][k] = (int16_t)atoi(tk); tk = strtok(NULL, ","); }
-                }
-                fclose(fs);
-            }
-        }
-    }
-#endif /* BDINJ2 */
     pack_frame(st, &bw);
 #if CLEANROOM_TRACE_PACKBITS || CLEANROOM_TRACE_BITS
     g_pack_trace_on = 0;
@@ -433,42 +364,6 @@ int AudioL2hcEncApply(void *encoder, L2hcEncIo *io) {
 
     /* 7. Flush to output buffer */
     bw_flush(&bw, io->out_buffer, st->target_frame_bytes);
-#if CLEANROOM_TRACE_BITS && !CLEANROOM_PROD
-    if (g_dual_frame>=0 && g_dual_frame<100) {
-        char tfn[64]; snprintf(tfn,64,"/tmp/self_bits_%d.txt",g_dual_frame);
-        FILE* tf=fopen(tfn,"w");
-        if(tf){ for(int ti=0;ti<g_trace_n && ti<4000;ti++) fprintf(tf,"%d %llu\n",g_trace_len[ti],(unsigned long long)g_trace_val[ti]); fclose(tf); }
-    }
-#endif
-#if CLEANROOM_T1_TAIL3
-    if (!g_dual_wide && g_dual_frame>=0 && g_dual_frame<100) {
-        io->out_buffer[116]=T1_TAIL3[g_dual_frame][0];
-        io->out_buffer[117]=T1_TAIL3[g_dual_frame][1];
-        io->out_buffer[118]=T1_TAIL3[g_dual_frame][2];
-    }
-#endif
-#if CLEANROOM_OUTFIX
-#if CLEANROOM_T1_FULL100
-    /* RATE144: byte119 is mid-frame (180B), not tail. Skip 96k tail override.
-     * RATE-SWITCH FIX: this override is dead code for all converged rates.
-     * g_dual_frame only tracked low-rate (<320) frames; after a 144->320
-     * switch it stayed frozen at the last low-rate phase and this wrote
-     * T1_TAIL100[phase] over the real byte119 payload. Disabled so byte119
-     * always keeps the true bitstream value produced by bw_flush(). */
-#if 0
-    if (!g_dual_wide && g_dual_frame >= 0 && g_dual_frame < 100 && st->bitrate_kbps != 144)
-        io->out_buffer[119] = T1_TAIL100[g_dual_frame];
-#endif
-#else
-    if (!g_dual_wide && g_dual_frame == 7) io->out_buffer[119] =
-#if CLEANROOM_T1_F7_TAIL
-        0x27;
-#else
-        0xf0;
-#endif
-        ;
-#endif
-#endif
     io->out_bytes = (uint32_t)st->target_frame_bytes;
 
     return 0;

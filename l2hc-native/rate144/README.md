@@ -44,4 +44,4 @@ cd l2hc-native/rate144
 
 本目录是**独立的 144k 快照**，与 `l2hc-native/src/` 下的主线（96k / 默认 SO 线）是两条不同的代码线，二者互不影响。主线默认 SO 的 md5 仍为 `cfcaa2daf8c81b9d58ec04b3a96b97e2`，未受本目录影响。
 
-作者：小算
+作者：极昼D

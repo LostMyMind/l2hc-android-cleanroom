@@ -46,9 +46,6 @@
 #ifndef CLEANROOM_FIX_LO_SNS_FULL
 #define CLEANROOM_FIX_LO_SNS_FULL 0
 #endif
-#ifndef CLEANROOM_FIX_LO_SNS_MS_ORACLE
-#define CLEANROOM_FIX_LO_SNS_MS_ORACLE 0
-#endif
 /* Self-produced Huawei CheckMS() M/S decision (generic, no frame table). */
 #ifndef CLEANROOM_FIX_LO_SNS_MS_AUTO
 #define CLEANROOM_FIX_LO_SNS_MS_AUTO 0
@@ -941,27 +938,8 @@ static const int16_t HUAWEI_SF_96K[2][32] = {
 #ifndef CLEANROOM_FIX_LO_SEARCH_MARGIN
 #define CLEANROOM_FIX_LO_SEARCH_MARGIN 40
 #endif
-#ifndef CLEANROOM_FIX_LO_T1_ORACLE_DECISION
-#define CLEANROOM_FIX_LO_T1_ORACLE_DECISION 1
-#endif
-#ifndef CLEANROOM_FIX_LO_T1_ORACLE_TIDX
-#define CLEANROOM_FIX_LO_T1_ORACLE_TIDX 1
-#endif
-#ifndef CLEANROOM_FIX_LO_T1_ORACLE_SEL_SF
-#define CLEANROOM_FIX_LO_T1_ORACLE_SEL_SF 0
-#endif
-#ifndef CLEANROOM_FIX_LO_T1_ORACLE_BAND
-#define CLEANROOM_FIX_LO_T1_ORACLE_BAND 1
-#endif
 #ifndef CLEANROOM_FIX_LO_SF_MS
 #define CLEANROOM_FIX_LO_SF_MS 0
-#endif
-
-/* 96k <320k only: use the captured low-rate SF oracle for t1/t3 band tables.
- * Default 1 preserves existing bit-exact research builds.  Set to 0 to dump
- * and test the raw computed SF before porting SFsmooth/SpecSmooth. */
-#ifndef CLEANROOM_FIX_LO_ORACLE_SF
-#define CLEANROOM_FIX_LO_ORACLE_SF 1
 #endif
 
 /* 96k <320k only: Huawei SF arrays are the same 32-band values as the 320k
@@ -971,27 +949,10 @@ static const int16_t HUAWEI_SF_96K[2][32] = {
 #define CLEANROOM_FIX_LO_SF_960 0
 #endif
 
-/* Research-only t1 8-frame oracle: SF, gain, frac and band index from the
- * Huawei 96k/96k capture.  Used to validate the general q/BD/QS allocator
- * independently of the still-unported SF and gain/frac decision logic. */
-#ifndef CLEANROOM_FIX_LO_T1_ORACLE
-#define CLEANROOM_FIX_LO_T1_ORACLE 0
-#endif
-
-/* Research switch: use the captured per-frame psy offset array.  When 0 the
- * general static LO_PSY0/LO_PSY1 tables are used instead.  Default 1 keeps the
- * established oracle configuration bit-exact; set 0 to measure psy genericity. */
-#ifndef CLEANROOM_FIX_LO_ORACLE_PSY
-#define CLEANROOM_FIX_LO_ORACLE_PSY 1
-#endif
-
 #ifndef CLEANROOM_FIX_LO_TIDX_BOUND_CH0
 #define CLEANROOM_FIX_LO_TIDX_BOUND_CH0 1
 #endif
 
-#ifndef CLEANROOM_FIX_LO_ORACLE_SFARR
-#define CLEANROOM_FIX_LO_ORACLE_SFARR 1
-#endif
 
 /* Compute low-rate psy offsets from SF via the reverse-engineered Huawei
  * MdctSNS1 spectral-noise-shaping integer algorithm (99% bit-exact). */
@@ -1097,13 +1058,6 @@ static const int16_t HUAWEI_SF_96K[2][32] = {
 /* Diagnostic trace: dump all 8 pass2 costs per frame for table analysis. */
 #ifndef CLEANROOM_TRACE_COST_DETAIL
 #define CLEANROOM_TRACE_COST_DETAIL 0
-#endif
-
-/* Temporary oracle q/sign tables for 96k <320k t1/t3 captures.  Used only to
- * isolate the remaining packing differences; must be replaced by the general
- * pre-demotion BD/QS quantization path before release. */
-#ifndef CLEANROOM_FIX_LO_Q_ORACLE
-#define CLEANROOM_FIX_LO_Q_ORACLE 0
 #endif
 
 /* 96k: joint (ch0 scale, ch1 scale, frac) search with Huawei 1500-bit target. */

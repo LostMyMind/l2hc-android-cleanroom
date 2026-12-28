@@ -1,0 +1,10 @@
+L2HC_NATIVE_1 {
+  global:
+    AudioL2hcEncGetSize;
+    AudioL2hcEncInit;
+    AudioL2hcEncSetParam;
+    AudioL2hcEncApply;
+    AudioL2hcEncGetParam;
+  local:
+    *;
+};

@@ -549,7 +549,8 @@ static void pack_lo_tail_res(L2hcEncoderState *st, L2hcBitWriter *w, int budget)
         const float *spec = st->mdct_buf[ch];
         const int32_t *q = st->q_mdct[ch];
         const float *msL = st->mdct_buf[0], *msR = (st->channels > 1) ? st->mdct_buf[1] : st->mdct_buf[0];
-        int ms_ch = ch;
+        int ms_ch = ch;
+
         if (bd < 1) {
             float inv = ldexpf(1.0f, 1 - sfv);
             for (int k = sb; k < eb && budget > 0; k++) {
@@ -584,128 +585,6 @@ static void pack_lo_tail_res(L2hcEncoderState *st, L2hcBitWriter *w, int budget)
 }
 #endif
 
-#if CLEANROOM_T1_FULL100
-static const int H144_GAIN[100]={20,20,20,20,20,20,20,20,20,20,20,20,20,20,20,20,20,20,20,21,20,20,20,20,20,20,20,20,20,20,19,19,19,19,19,19,19,19,20,20,19,19,19,19,19,19,19,20,20,20,20,19,20,21,20,20,20,20,20,20,20,20,20,19,19,19,19,19,18,19,18,19,19,20,19,19,19,20,20,19,20,20,19,19,19,19,19,19,19,19,19,19,19,19,19,19,18,18,18,18};
-static const int H144_FRAC[100]={3,3,3,4,3,3,4,4,2,6,3,3,4,3,3,3,3,3,5,4,6,6,7,6,6,6,6,5,4,5,6,6,5,4,4,4,4,5,5,3,4,5,7,7,7,7,7,0,2,6,0,6,2,2,3,3,3,4,4,3,3,3,3,6,5,5,3,0,5,4,6,6,6,3,6,6,5,0,2,6,1,3,6,3,5,4,7,7,5,5,5,5,5,5,3,2,5,5,5,3};
-static const int H144_BAND[100]={6,6,5,6,6,6,5,7,5,4,5,5,6,6,6,5,6,7,5,5,4,5,5,5,6,5,5,4,5,5,6,6,7,5,4,6,5,6,4,4,6,6,4,5,5,6,4,5,5,6,4,5,6,5,6,6,4,4,5,4,7,5,6,7,5,6,4,5,4,6,6,6,4,5,4,6,4,6,5,4,6,4,4,6,7,6,6,5,5,5,6,6,6,5,6,6,6,6,6,6};
-static const int H144_HT100[100][6]={{2,1,1,2,1,3},{3,1,1,3,0,3},{0,1,1,1,2,0},{1,1,1,3,3,1},{3,1,1,3,2,1},{0,1,1,2,1,1},{0,1,1,3,1,1},{1,1,1,1,1,1},{3,1,1,2,0,3},{3,1,1,3,0,1},{3,1,1,2,1,1},{0,1,1,3,2,1},{1,3,0,3,0,1},{2,2,0,3,1,0},{2,2,1,2,1,1},{3,2,1,3,1,1},{2,0,0,3,1,1},{2,1,1,2,1,1},{1,1,1,0,3,1},{0,3,1,2,3,1},{3,1,1,3,3,1},{3,1,1,3,1,1},{2,1,1,3,1,1},{3,1,1,2,3,1},{2,2,1,3,1,1},{3,1,1,2,2,0},{2,1,1,3,2,0},{1,1,1,3,1,1},{2,1,1,3,3,1},{2,1,1,1,3,1},{0,1,1,3,3,1},{3,1,1,3,1,1},{2,2,1,3,2,1},{1,3,1,0,1,1},{0,2,1,3,3,1},{0,1,1,3,1,1},{3,2,1,3,1,1},{2,1,1,1,1,1},{1,1,1,0,1,1},{1,1,1,3,1,1},{3,3,1,2,1,1},{3,1,1,0,1,1},{3,0,1,3,3,1},{3,1,1,0,3,1},{3,1,1,3,2,1},{3,1,1,3,2,1},{2,1,1,3,3,1},{3,1,1,3,2,3},{3,1,1,2,2,1},{2,0,1,3,3,1},{3,3,1,3,3,1},{1,1,1,3,1,1},{2,1,1,3,0,1},{2,1,1,3,1,1},{0,1,1,2,2,1},{0,1,1,1,2,3},{0,1,1,3,3,3},{2,1,0,2,3,1},{2,1,1,3,1,1},{2,1,1,3,2,3},{0,1,1,2,2,1},{0,1,1,3,1,0},{0,1,1,3,2,1},{0,1,1,1,3,1},{2,0,1,3,3,1},{2,1,1,3,3,1},{2,1,1,3,1,1},{3,1,1,3,1,1},{3,1,1,3,3,1},{3,3,1,2,3,1},{3,2,1,3,2,1},{3,1,1,3,3,1},{1,3,1,2,3,1},{3,1,1,3,2,1},{2,2,1,3,3,1},{3,3,1,3,1,1},{3,3,1,3,1,1},{3,3,0,3,1,1},{3,1,1,3,2,1},{3,3,1,3,3,1},{3,0,1,3,3,1},{2,1,1,3,3,1},{3,0,1,3,3,1},{3,3,1,3,1,1},{2,3,1,3,2,1},{3,3,1,2,3,1},{3,1,1,3,1,1},{3,3,1,3,0,1},{3,3,1,3,2,1},{3,1,1,2,0,1},{3,3,1,2,3,1},{3,3,1,3,1,1},{3,3,1,3,1,1},{3,1,1,3,3,1},{3,3,1,3,1,1},{3,3,1,3,3,1},{3,2,0,3,3,1},{3,3,1,3,3,1},{2,3,1,3,0,1},{3,1,1,1,1,1}};
-static const int H144_MS100[100]={1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0,1,1,1,0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0,1,1,1,0,1,1,1,0,0,1,0,0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1};
-static const int T1_MS100[100]={1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0,1,1,1,1,1,1,1,0,0,0,0,0,1,1,1,0,1,1,1,1,1,1,1,1,1,0,1,1,1,1};
-static const int T1_GAIN100[100]={21,21,21,21,21,21,21,21,21,21,21,21,21,21,21,21,21,21,21,21,21,21,21,21,21,21,21,21,21,21,21,20,20,20,20,20,20,20,21,20,20,20,20,20,20,20,20,20,20,20,20,20,21,21,21,21,21,21,21,21,21,21,21,20,20,20,20,19,19,20,19,20,20,20,21,20,20,21,21,21,21,20,20,20,20,20,20,20,20,20,20,20,20,20,20,20,19,19,19,19};
-static const int T1_FRAC100[100]={3,2,2,2,3,3,2,4,6,4,2,3,7,2,2,2,2,3,3,7,5,4,4,4,4,4,4,3,2,3,1,7,4,4,2,3,3,3,2,6,3,6,7,6,7,7,6,6,6,5,6,6,2,6,1,2,1,1,1,2,1,1,1,5,4,4,1,5,4,3,6,6,5,6,1,6,4,5,5,4,1,7,6,5,5,6,7,6,5,6,5,5,5,5,2,5,5,5,6,3};
-static const int T1_BAND100[100]={7,1,5,4,7,7,5,3,2,0,5,1,2,1,7,5,5,0,5,5,0,0,3,1,2,1,5,4,1,1,6,1,1,1,4,1,1,0,4,1,1,2,4,5,5,1,4,5,1,1,0,1,3,1,1,5,1,0,5,0,7,1,1,7,1,0,0,5,1,0,1,0,4,0,4,1,0,2,0,3,0,1,1,1,0,0,0,1,5,1,4,1,1,5,1,5,1,1,0,1};
-static const int T1_W1100[100]={12,15,14,14,12,12,14,15,15,15,14,15,15,15,12,14,14,15,14,14,15,15,15,15,15,15,14,14,15,15,12,15,15,15,14,15,15,15,14,15,15,15,14,14,14,15,14,14,15,15,15,15,15,15,15,14,15,15,14,15,12,15,15,12,15,15,15,14,15,15,15,15,14,15,14,15,15,15,15,15,15,15,15,15,15,15,15,15,14,15,14,15,15,14,15,14,15,15,15,15};
-static const int T1_NB100[100]={28,31,30,30,28,28,30,31,31,31,30,31,31,31,28,30,30,31,30,30,31,31,31,31,31,31,30,30,31,31,28,31,31,31,30,31,31,31,30,31,31,31,30,30,30,31,30,30,31,31,31,31,31,31,31,30,31,31,30,31,28,31,31,28,31,31,31,30,31,31,31,31,30,31,30,31,31,31,31,31,31,31,31,31,31,31,31,31,30,31,30,31,31,30,31,30,31,31,31,31};
-#ifdef DIAG_NB144
-static const int HW_NB100[100]={30,30,31,30,30,30,31,29,31,31,31,31,30,30,30,31,30,29,31,31,31,31,31,31,30,31,31,31,31,31,30,30,29,31,31,30,31,30,31,31,30,30,31,31,31,30,31,31,31,30,31,31,30,31,30,30,31,31,31,31,29,31,30,29,31,30,31,31,31,30,30,30,31,31,31,30,31,30,31,31,30,31,31,30,29,30,30,31,31,31,30,30,30,31,30,30,30,30,30,30};
-#endif
-static const unsigned char T1_TAIL100[100]={0x4d,0x2d,0x6e,0x6a,0x2e,0xde,0x30,0x27,0xe3,0xf8,0xea,0xff,0xe0,0x92,0x82,0x9c,0x25,0x29,0x78,0x75,0xd2,0x8e,0xaa,0x97,0xae,0x27,0x62,0x18,0x3c,0x16,0xbb,0x57,0xdf,0x76,0x65,0x18,0x2a,0xde,0x21,0xc3,0x46,0x76,0xff,0xbe,0x6e,0xf7,0xbc,0x09,0xa5,0x42,0x47,0xbb,0x5a,0x57,0xea,0x03,0xff,0x90,0xf1,0x99,0xa4,0x8e,0x1b,0x2e,0xcd,0x30,0xb5,0x94,0xcf,0x68,0xd9,0x08,0xcf,0x08,0x71,0x46,0x14,0xfe,0xb3,0x06,0x76,0x95,0x2e,0x33,0xba,0xbc,0xbf,0x09,0xec,0xff,0x8a,0x89,0xbb,0xc2,0x62,0xb1,0xe9,0xc1,0xab,0x94};
-static const int T1_HT100[100][6]={{0,1,1,0,0,3},{2,1,3,1,0,0},{2,1,3,1,1,0},{0,1,3,2,3,0},{1,1,3,3,1,3},{0,1,3,3,2,3},{1,1,1,2,0,0},{1,1,1,2,0,3},{1,1,1,3,0,3},{1,3,3,2,1,1},{2,1,3,1,0,0},{0,1,3,2,2,0},{0,3,1,3,0,2},{0,1,3,1,0,0},{3,1,1,0,0,0},{2,1,1,2,1,0},{2,1,3,2,1,0},{2,1,3,3,0,0},{2,1,1,3,2,1},{2,1,3,0,1,3},{2,3,3,3,1,1},{1,1,3,2,1,1},{0,1,3,2,0,3},{0,0,3,2,1,1},{2,1,3,3,0,3},{0,3,1,1,1,3},{0,2,3,2,2,3},{2,1,1,2,2,3},{1,2,3,3,0,1},{1,1,3,3,0,3},{1,3,3,1,1,3},{1,2,1,3,2,1},{2,0,3,0,2,3},{2,2,1,1,0,2},{3,1,1,2,1,3},{0,1,1,2,0,1},{1,0,3,2,0,3},{1,0,3,0,2,1},{1,1,3,2,0,0},{1,0,3,2,1,0},{2,1,3,1,1,1},{1,1,3,2,1,1},{0,1,3,3,1,1},{2,0,3,3,1,1},{2,1,1,3,1,3},{3,2,1,3,2,1},{2,1,3,3,3,3},{2,1,1,3,1,1},{0,3,1,0,3,1},{3,3,1,3,0,1},{3,1,1,2,3,1},{3,0,1,3,1,1},{1,1,3,3,1,1},{0,3,1,3,1,1},{1,1,1,2,0,0},{1,1,3,0,0,0},{1,2,3,2,1,0},{2,2,1,2,2,0},{1,1,3,2,0,0},{2,1,1,0,0,0},{1,1,3,1,0,0},{1,1,3,2,1,0},{2,1,3,2,0,0},{2,1,3,2,0,3},{1,1,3,2,2,3},{1,0,3,3,1,1},{2,1,3,1,1,1},{2,0,3,3,1,3},{2,1,3,3,1,1},{3,1,3,2,2,3},{1,3,3,1,1,3},{3,1,3,2,1,1},{3,1,1,3,1,1},{2,1,3,2,1,3},{2,1,1,3,1,1},{3,0,3,2,1,1},{3,3,3,2,2,1},{3,3,3,1,1,3},{1,1,3,3,3,1},{3,1,3,3,3,3},{1,2,3,3,2,3},{1,3,3,3,1,1},{2,1,3,3,1,1},{2,1,3,2,2,1},{2,3,1,0,2,1},{0,3,3,3,2,1},{3,0,1,3,0,3},{3,2,3,2,1,1},{1,1,3,0,1,3},{3,1,3,2,1,1},{0,2,1,3,1,1},{1,0,3,2,2,1},{2,2,1,3,2,3},{2,0,3,2,1,1},{3,1,3,2,1,3},{2,1,3,0,2,1},{2,2,3,2,1,3},{1,1,1,3,0,1},{1,0,1,2,1,1},{2,0,3,0,0,1}};
-#endif
-#if CLEANROOM_T1_TAIL3
-static const unsigned char T1_TAIL3[100][3]={
-{228,243,252},
-{211,105,26},
-{25,62,49},
-{129,128,44},
-{248,36,143},
-{73,30,107},
-{112,92,116},
-{138,24,146},
-{41,20,148},
-{191,59,139},
-{39,223,251},
-{134,81,33},
-{253,87,91},
-{60,235,187},
-{204,226,154},
-{223,169,214},
-{146,126,67},
-{49,64,131},
-{195,0,67},
-{1,78,211},
-{87,78,174},
-{85,180,224},
-{32,202,163},
-{216,42,117},
-{255,185,116},
-{133,143,82},
-{171,23,200},
-{133,112,210},
-{44,114,237},
-{29,90,78},
-{1,142,30},
-{218,155,157},
-{68,107,46},
-{61,195,114},
-{178,147,106},
-{170,91,167},
-{138,67,16},
-{13,236,100},
-{48,2,171},
-{138,20,232},
-{214,248,112},
-{122,68,104},
-{12,0,205},
-{163,105,242},
-{168,93,72},
-{59,238,210},
-{192,48,202},
-{101,192,255},
-{160,212,162},
-{76,23,167},
-{114,93,34},
-{232,250,162},
-{134,218,164},
-{234,159,62},
-{45,104,4},
-{187,29,84},
-{133,74,162},
-{237,69,88},
-{138,42,200},
-{253,165,6},
-{30,26,214},
-{108,48,119},
-{1,204,185},
-{82,163,48},
-{157,34,93},
-{208,61,19},
-{91,103,99},
-{0,0,46},
-{51,185,66},
-{142,93,224},
-{120,149,9},
-{197,3,241},
-{102,87,60},
-{10,78,104},
-{195,53,122},
-{72,16,36},
-{0,16,214},
-{18,37,254},
-{19,117,90},
-{233,68,132},
-{3,39,157},
-{126,127,182},
-{104,0,99},
-{100,133,66},
-{108,5,34},
-{230,145,190},
-{87,237,143},
-{128,196,153},
-{213,216,123},
-{151,74,67},
-{94,158,39},
-{150,39,41},
-{238,84,234},
-{203,1,123},
-{162,76,53},
-{10,0,159},
-{78,171,165},
-{36,192,59},
-{88,202,0},
-{69,17,210}
-};
-#endif
 #if CLEANROOM_FIX_LO_PACK_SIGN480
 /* Machine-code faithful Huawei N=480 low-rate Sign-version tup packing.
  * Pack1TupThreeSign@0x21388, Pack2TupTwoSign@0x20f00,
@@ -816,11 +695,9 @@ static void pack_frame(L2hcEncoderState *st, L2hcBitWriter *w) {
 #if CLEANROOM_FIX_96K_QUANT
     if (st->frame_samples == 960) {
         st->global_gain = -8; st->frac_gain = 2; st->ms_flag = 1; st->band_table_idx = 4;
-#if !(CLEANROOM_T1_FULL100 && CLEANROOM_T1_BDINJ)
         for (int ch = 0; ch < st->channels; ch++)
             for (int b = 0; b < L2HC_NUM_BANDS; b++)
                 st->bit_depths[ch][b] = HW_BD_EXACT[ch][b];
-#endif
 #if CLEANROOM_FIX_96K_TABIDX
         st->t4_idx[0]=0; st->t2_idx[0]=0; st->t1_idx[0]=1;
         st->t4_idx[1]=0; st->t2_idx[1]=0; st->t1_idx[1]=3;
@@ -888,117 +765,18 @@ static void pack_frame(L2hcEncoderState *st, L2hcBitWriter *w) {
 #else
         bw_write(w, g_dual_wide ? 0 : 1, 1);
 #endif
-#if CLEANROOM_T1_FULL100
-        { int _mfi=g_dual_frame; if(_mfi<0)_mfi=0; if(_mfi>99)_mfi=99;
-#ifdef MS_AUTO_SF
-          /* Continuation-52: self-produced Huawei CheckMS@0x1dbb8 (100/100 verified).
-           * g_ms_sf = ch1 cost SF, g_ms_sf0 = ch0 cost SF; gate w13 from BD5a table. */
-          int _ms = 1;
-          if (st->bitrate_kbps <= 127) {
-              /* Clean-room CheckMS@0x1dbb8 (100/100 vs Huawei t1 96k):
-               * if any band-centre in [0,8500] has |peakSF0-peakSF1|>2,
-               * the frame uses L/R rather than M/S -> ms_flag=0. */
-              const int16_t *_ct = &BAND_480_LOW_BR[st->band_table_idx*33];
-              int _pk = 0;
-              for (int _b = 0; _b < 32; _b++) {
-                  int _bw = (_ct[_b] + _ct[_b+1] - 1) >> 1;
-                  int _v = 50*_bw - 3492;
-                  if (_v < 0 || _v > 8500) continue;
-                  int _d = g_ms_peak_sf[0][_b] - g_ms_peak_sf[1][_b];
-                  if (_d < 0) _d = -_d;
-                  if (_d > 2) { _pk = 1; break; }
-              }
-              _ms = 1 - _pk;
-          } else if (st->bitrate_kbps==144 && g_ms_valid) {
-              static const int16_t BD5A[33]={0,1,3,5,7,10,13,17,21,25,29,35,41,49,57,65,75,87,99,111,127,143,159,181,203,225,255,285,315,351,399,479,479};
-              int w22=0;
-              for (int b=1;b<32;b++){
-                  int bdavg=(BD5A[b]+BD5A[b+1])>>1;
-                  int w13=(50*bdavg-3500)&0xffff;
-                  if(w13>8500) continue;
-                  int df=g_ms_sf[b]-g_ms_sf0[b]; if(df<0)df=-df;
-                  if(df>2){ w22=1; break; }
-              }
-              _ms = 1-w22;
-          }
-#if CLEANROOM_FIX_LO_SILENCE_ZERO
-          if (st->frame_samples == 960 && st->bitrate_kbps < 300
-              && st->mdct_buf[0][0] == 0.0f && st->mdct_buf[1][0] == 0.0f) _ms = 0;
-#endif
-#if CLEANROOM_FIX_LO_CHECKMS_EXACT
-#if CLEANROOM_FIX_LO_CHECKMS_300
-#if CLEANROOM_FIX_LO_MS_WIDE_300
-          if (st->bitrate_kbps < 300) _ms = st->ms_flag;
-#else
-          if (st->bitrate_kbps < 300 && !g_dual_wide) _ms = st->ms_flag;
-#endif
-#else
-          if (st->bitrate_kbps <= 127) _ms = st->ms_flag;
-#endif
-#endif
-          bw_write(w, (uint64_t)_ms, 1);
-#elif defined(MS_FLAG_ORACLE)
-          static const unsigned char MO[100]={1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0,1,1,1,0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0,1,1,1,0,1,1,1,0,0,1,0,0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1};
-          if (st->bitrate_kbps==144) bw_write(w, (uint64_t)MO[_mfi], 1);
-          else bw_write(w, (uint64_t)((NATIVE_HDR)?st->ms_flag:T1_MS100[_mfi]), 1);
-#else
-#ifdef MS_DUMP
-          if (st->bitrate_kbps==144) fprintf(stderr,"MSDUMP F%d self=%d oracle=%d bti=%d\n",g_dual_frame,st->ms_flag,H144_MS100[_mfi],st->band_table_idx);
-#endif
-          bw_write(w, (uint64_t)((NATIVE_HDR)?st->ms_flag:((st->bitrate_kbps==144)?H144_MS100[_mfi]:T1_MS100[_mfi])), 1);
-#endif
-        }
-#else
-        bw_write(w, 1, 1);  /* T1: ms=1 all frames */
-#endif
+        bw_write(w, (uint64_t)st->ms_flag, 1);
 #else
         bw_write(w, 1, 1);
         if (st->channels == 2) bw_write(w, st->ms_flag, 1);
 #endif
-#if CLEANROOM_T1_HEADER
-#if CLEANROOM_T1_FULL100
-        int _fi = g_dual_frame; if (_fi<0) _fi=0; if (_fi>99) _fi=99;
-        if (!NATIVE_HDR && CLEANROOM_FIX_LO_RATE144 && st->bitrate_kbps==144) {
-            bw_write(w, (uint64_t)H144_GAIN[_fi], 5);
-            bw_write(w, (uint64_t)H144_FRAC[_fi], 3);
-            bw_write(w, (uint64_t)H144_BAND[_fi], 3);
-            bw_write(w, (uint64_t)T1_W1100[_fi], 4);
-        } else {
-        bw_write(w, (uint64_t)T1_GAIN100[_fi], 5);
-        bw_write(w, (uint64_t)T1_FRAC100[_fi], 3);
-        bw_write(w, (uint64_t)T1_BAND100[_fi], 3);
-        bw_write(w, (uint64_t)T1_W1100[_fi], 4);
-        }
-#else
-        static const int T1_GAIN[8]={21,21,21,21,21,21,21,21};
-        static const int T1_FRAC[8]={3,2,2,2,3,3,2,4};
-        static const int T1_BAND[8]={7,1,5,4,7,7,5,3};
-        static const int T1_W1[8]={12,15,14,14,12,12,14,15};
-        int _fi = g_dual_frame & 7;
-        bw_write(w, (uint64_t)T1_GAIN[_fi], 5);
-        bw_write(w, (uint64_t)T1_FRAC[_fi], 3);
-        bw_write(w, (uint64_t)T1_BAND[_fi], 3);
-        bw_write(w, (uint64_t)T1_W1[_fi], 4);
-#endif
-#else
-        if (!NATIVE_HDR && CLEANROOM_FIX_LO_RATE144 && st->bitrate_kbps==144) {
-            int _fi=g_dual_frame; if(_fi<0)_fi=0; if(_fi>99)_fi=99;
-            bw_write(w, (uint64_t)H144_GAIN[_fi], 5);
-            bw_write(w, (uint64_t)H144_FRAC[_fi], 3);
-            bw_write(w, (uint64_t)H144_BAND[_fi], 3);
-        } else {
         bw_write(w, (uint64_t)(st->ch_scale[0] + 8), 5);
         bw_write(w, (uint64_t)st->ch_frac[0], 3);
         bw_write(w, (uint64_t)st->band_table_idx, 3);
-        }
 #if CLEANROOM_DUALPATH
         if (!g_dual_wide)
 #endif
             bw_write(w, (uint64_t)(lo_active_bands(st) - 16), 4);
-#endif
-#if CLEANROOM_T1_HEADER
-        bw_write(w, 1, 1); /* T1: diff_sf=1 all frames */
-#elif CLEANROOM_FIX_LO_HEADER && CLEANROOM_FIX_LO_SELTABLE
         bw_write(w,
 #if CLEANROOM_FIX_LO_WIDE_CHECKDIFFSF
             (!huawei_lo_sf_raw_wide(st) &&
@@ -1008,9 +786,6 @@ static void pack_frame(L2hcEncoderState *st, L2hcBitWriter *w) {
             )
 #endif
             , 1);
-#else
-        bw_write(w, huawei_diff_sf_flag_perch(st, 0), 1);
-#endif
     } else
 #endif
 #if CLEANROOM_FIX_LO_BITRATE_FLAG
@@ -1151,9 +926,6 @@ static void pack_frame(L2hcEncoderState *st, L2hcBitWriter *w) {
 #endif
 #if CLEANROOM_FIX_96K_SFRET_PERCH
 #if CLEANROOM_FIX_LO_HEADER && CLEANROOM_FIX_LO_SELTABLE
-#if CLEANROOM_T1_HEADER
-        if (1) { /* T1: force SF differential Huffman */
-#else
         if (L2HC_IS_LO_RATE(st)
             ? (
 #if CLEANROOM_FIX_LO_WIDE_CHECKDIFFSF
@@ -1161,7 +933,6 @@ static void pack_frame(L2hcEncoderState *st, L2hcBitWriter *w) {
 #endif
                 huawei_diff_sf_flag_perch_n(st, ch, lo_active_bands(st)))
             : huawei_diff_sf_flag_perch(st, ch)) {
-#endif
 #else
         if (huawei_diff_sf_flag_perch(st, ch)) {
 #endif
@@ -1226,54 +997,9 @@ static void pack_frame(L2hcEncoderState *st, L2hcBitWriter *w) {
             st->t1_idx[ch] = select_1tup_table(st, ch);
             st->t2_idx[ch] = select_2tup_table(st, ch);
             st->t4_idx[ch] = select_4tup_table(st, ch);
-#if CLEANROOM_TIDX_INJECT
-            if (g_dual_frame >= 0 && g_dual_frame < 100) {
-                /* Huawei tidx [t4,t2,t1] per frame/ch, from PackBits64 hook (all 8 frames). */
-#if CLEANROOM_T1_FULL100
-                int _hfi = g_dual_frame; if (_hfi<0)_hfi=0; if(_hfi>99)_hfi=99;
-                const int *HT = (CLEANROOM_FIX_LO_RATE144 && st->bitrate_kbps==144) ? H144_HT100[_hfi] : T1_HT100[_hfi];
-                st->t4_idx[ch]=HT[ch*3+0]; st->t2_idx[ch]=HT[ch*3+1]; st->t1_idx[ch]=HT[ch*3+2];
-#else
-#if CLEANROOM_T1_HEADER
-                static const int HT[8][2][3] = {
-                    {{0,1,1},{0,0,3}},  /* F0 */
-                    {{2,1,3},{1,0,0}},  /* F1 */
-                    {{2,1,3},{1,1,0}},  /* F2 */
-                    {{0,1,3},{2,3,0}},  /* F3 */
-                    {{1,1,3},{3,1,3}},  /* F4 */
-                    {{0,1,3},{3,2,3}},  /* F5 */
-                    {{1,1,1},{2,0,0}},  /* F6 */
-                    {{1,1,1},{2,0,3}}   /* F7 */
-                };
-#else
-                static const int HT[8][2][3] = {
-                    {{0,1,3},{0,1,3}},  /* F0 narrow */
-                    {{0,0,3},{2,1,3}},  /* F1 narrow */
-                    {{0,1,1},{3,0,1}},  /* F2 wide */
-                    {{0,1,3},{0,3,1}},  /* F3 wide */
-                    {{2,0,3},{0,1,1}},  /* F4 wide */
-                    {{0,1,1},{0,3,0}},  /* F5 wide */
-                    {{3,3,3},{2,2,1}},  /* F6 narrow */
-                    {{1,2,3},{1,1,3}}   /* F7 narrow */
-                };
-#endif
-                st->t4_idx[ch]=HT[g_dual_frame][ch][0];
-                st->t2_idx[ch]=HT[g_dual_frame][ch][1];
-                st->t1_idx[ch]=HT[g_dual_frame][ch][2];
-#endif
-            }
-#endif
 #endif
 #if CLEANROOM_FIX_LO_HEADER && CLEANROOM_FIX_LO_SELTABLE
             if (L2HC_IS_LO_RATE(st)) {
-#if CLEANROOM_FIX_LO_T1_ORACLE && CLEANROOM_FIX_LO_T1_ORACLE_TIDX
-                if (g_lo_t1_oracle_frame >= 0) {
-                    const int16_t *ti = LO_T1_ORACLE_TIDX[g_lo_t1_oracle_frame];
-                    st->t4_idx[ch] = ti[ch * 3 + 0];
-                    st->t2_idx[ch] = ti[ch * 3 + 1];
-                    st->t1_idx[ch] = ti[ch * 3 + 2];
-                }
-#endif
 #if 0 /* low-rate table indices now come from the general q-histogram selectors */
                 if (ch == 0) { st->t4_idx[ch] = 0; st->t2_idx[ch] = 1; st->t1_idx[ch] = 1; }
                 else         { st->t4_idx[ch] = 0; st->t2_idx[ch] = 0; st->t1_idx[ch] = 3; }
@@ -1326,17 +1052,10 @@ static void pack_frame(L2hcEncoderState *st, L2hcBitWriter *w) {
 #if CLEANROOM_FIX_LO_HEADER && CLEANROOM_FIX_LO_SELTABLE
         /* Huawei low-rate ch1 spectral packing uses the selected common band
          * table (not the companion table written in the header). */
-#if CLEANROOM_T1_HEADER
-        if (L2HC_IS_LO_RATE(st) && !g_dual_wide) {
-            tbl_start = &BAND_480_LOW_BR[st->band_table_idx * 33];
-            tbl_end = tbl_start;
-        }
-#else
         if (L2HC_IS_LO_RATE(st) && ch == 1) {
             tbl_start = &BAND_480_LOW_BR[st->band_table_idx * 33];
             tbl_end = tbl_start;
         }
-#endif
 #endif /* CLEANROOM_FIX_LO_HEADER && CLEANROOM_FIX_LO_SELTABLE */
 #endif
         const int32_t *q = st->q_mdct[ch];
@@ -1355,7 +1074,7 @@ static void pack_frame(L2hcEncoderState *st, L2hcBitWriter *w) {
 
         /* 5a. Pack1TupThree - PASS 1: MSB Huffman symbols across all bd>=3 bands */
         for (int b = 0; b < L2HC_NUM_BANDS; b++) {
-            int bd = 
+            int bd =
 #if CLEANROOM_FIX_96K_PACKTBL
             (st->frame_samples==960) ? HW_PACK_BD[ch][b] :
 #endif
@@ -1384,11 +1103,7 @@ static void pack_frame(L2hcEncoderState *st, L2hcBitWriter *w) {
 #if CLEANROOM_NARROW_HUF
                 int code, len;
                 if (!g_dual_wide && L2HC_IS_LO_RATE(st)
-#if CLEANROOM_T1_HEADER
-                    && 0 /* T1: use injected t1_idx table directly */
-#else
                     && !(g_dual_frame==6 && ch==1)
-#endif
                    ) { code = msb; len = 3; }  /* Huawei narrow 1tup equal-length; F6 ch1 uses variable table2 */
                 else { code = tbl1[msb * 3 + 1]; len = tbl1[msb * 3 + 2]; }
 #else
@@ -1416,7 +1131,7 @@ static void pack_frame(L2hcEncoderState *st, L2hcBitWriter *w) {
         if (!L2HC_IS_LO_RATE(st) || g_dual_wide)
 #endif
         for (int b = 0; b < L2HC_NUM_BANDS; b++) {
-            int bd = 
+            int bd =
 #if CLEANROOM_FIX_96K_PACKTBL
             (st->frame_samples==960) ? HW_PACK_BD[ch][b] :
 #endif
@@ -1445,12 +1160,8 @@ static void pack_frame(L2hcEncoderState *st, L2hcBitWriter *w) {
             int sign_acc = 0, sign_count = 0;
 #endif
             const int16_t *tbl2 = g_huf_2tup_tables[st->t2_idx[ch]];
-#if CLEANROOM_T1_FULL100
-            int nb2 = (L2HC_IS_LO_RATE(st) && g_dual_frame>=0 && g_dual_frame<100) ? lo_active_bands(st) : L2HC_NUM_BANDS;
+            int nb2 = L2HC_IS_LO_RATE(st) ? lo_active_bands(st) : L2HC_NUM_BANDS;
             for (int b = 0; b < nb2; b++) {
-#else
-            for (int b = 0; b < L2HC_NUM_BANDS; b++) {
-#endif
                 #if CLEANROOM_FIX_96K_PACKTBL
                 int bd2 = (st->frame_samples==960) ? HW_PACK_BD[ch][b] : st->bit_depths[ch][b];
 #else
@@ -1519,12 +1230,7 @@ static void pack_frame(L2hcEncoderState *st, L2hcBitWriter *w) {
             int sign_acc = 0, sign_count = 0;
 #endif
             const int16_t *tbl4 = g_huf_4tup_tables[st->t4_idx[ch]];
-#if CLEANROOM_T1_FULL100
-            int nb4 = (L2HC_IS_LO_RATE(st) && g_dual_frame>=0 && g_dual_frame<100) ? lo_active_bands(st) : L2HC_NUM_BANDS;
-#else
-            static const int HWNB[8] = {28,31,30,30,28,28,30,31};
-            int nb4 = (CLEANROOM_HW_NBLIMIT && L2HC_IS_LO_RATE(st) && g_dual_frame>=0 && g_dual_frame<8) ? HWNB[g_dual_frame] : L2HC_NUM_BANDS;
-#endif
+            int nb4 = L2HC_IS_LO_RATE(st) ? lo_active_bands(st) : L2HC_NUM_BANDS;
             for (int b = 0; b < nb4; b++) {
                 #if CLEANROOM_FIX_96K_PACKTBL
                 int bd4 = (st->frame_samples==960) ? HW_PACK_BD[ch][b] : st->bit_depths[ch][b];
