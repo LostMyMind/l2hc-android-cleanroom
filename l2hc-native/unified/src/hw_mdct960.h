@@ -460,20 +460,26 @@ static void hw_fft480(const float *data, float *re, float *im, float *out, int s
     static const int BB[3] = { 12, 4, 1 };
     int t;
     hw_permute(data, re, im, 480);
-    if (stage_dump) { FILE *f = fopen("stage_perm.bin", "wb"); fwrite(re, 4, 480, f); fwrite(im, 4, 480, f); fclose(f); }
+#if !CLEANROOM_PROD
+    if (stage_dump) { FILE *f = fopen("stage_perm.bin", "wb"); if (f) { fwrite(re, 4, 480, f); fwrite(im, 4, 480, f); fclose(f); } }
+#endif
     hw_fft10(48, re, im);
-    if (stage_dump) { FILE *f = fopen("stage_fft10.bin", "wb"); fwrite(re, 4, 480, f); fwrite(im, 4, 480, f); fclose(f); }
+#if !CLEANROOM_PROD
+    if (stage_dump) { FILE *f = fopen("stage_fft10.bin", "wb"); if (f) { fwrite(re, 4, 480, f); fwrite(im, 4, 480, f); fclose(f); } }
+#endif
     for (t = 0; t < 3; t++) {
         char nm[64];
         hw_transf(K_SC[t], K_SS[t], NN[t], AA[t], BB[t], re, im, out);
+#if !CLEANROOM_PROD
         if (stage_dump) {
             sprintf(nm, "stage_t%d.bin", t);
-            {
-                FILE *f = fopen(nm, "wb");
+            FILE *f = fopen(nm, "wb");
+            if (f) {
                 fwrite(re, 4, 480, f); fwrite(im, 4, 480, f); fwrite(out, 4, 960, f);
                 fclose(f);
             }
         }
+#endif
     }
 }
 
@@ -507,7 +513,11 @@ void hw_mdct960(float *out, const float *in, const float *tw)
     static float work[960];
     static float re[480], im[480];
     hw_pretwiddle(work, in, tw);
+#if CLEANROOM_PROD
+    hw_fft480(work, re, im, work, 0);
+#else
     hw_fft480(work, re, im, work, getenv("HWD") ? 1 : 0);
+#endif
     hw_post(out, work, tw);
 }
 

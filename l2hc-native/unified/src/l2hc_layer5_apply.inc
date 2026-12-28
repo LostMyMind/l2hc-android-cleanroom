@@ -82,7 +82,6 @@ int AudioL2hcEncApply(void *encoder, L2hcEncIo *io) {
         }
         }
         memcpy(st->prev_samples[ch], curr_samples[ch], sizeof(float) * N);
-        { static int wcnt=0; if(N==960 && wcnt==2){ FILE* fp=fopen("/tmp/cl_win_in.csv","w"); for(int k=0;k<2*N;k++) fprintf(fp,"%.8f,",win_in[k]); fclose(fp); fprintf(stderr,"WININ_DUMP %d\n",wcnt);} wcnt++; }
         compute_fast_mdct(win_in, st->mdct_buf[ch], N);
 #if CLEANROOM_FIX_96K_SCALE
         if (N == 960) for (int k = 0; k < N; k++) st->mdct_buf[ch][k] *= 0.5f;
@@ -357,11 +356,11 @@ int AudioL2hcEncApply(void *encoder, L2hcEncIo *io) {
     bw_init(&bw);
 #if CLEANROOM_TRACE_PACKBITS || CLEANROOM_TRACE_BITS
     g_pack_trace_on = 1;
-#if CLEANROOM_TRACE_BITS
+#if CLEANROOM_TRACE_BITS && !CLEANROOM_PROD
     g_trace_n = 0;
 #endif
 #endif
-#if CLEANROOM_INJ2
+#if CLEANROOM_INJ2 && !CLEANROOM_PROD
     if (g_dual_frame >= 0 && g_dual_frame < 100) {
         /* BD: wide frames use hwbd_all.txt (F2-F5), narrow use hwbd_narrow.txt */
         if (g_dual_wide && g_dual_frame >= 2 && g_dual_frame <= 5) {
@@ -434,7 +433,7 @@ int AudioL2hcEncApply(void *encoder, L2hcEncIo *io) {
 
     /* 7. Flush to output buffer */
     bw_flush(&bw, io->out_buffer, st->target_frame_bytes);
-#if CLEANROOM_TRACE_BITS
+#if CLEANROOM_TRACE_BITS && !CLEANROOM_PROD
     if (g_dual_frame>=0 && g_dual_frame<100) {
         char tfn[64]; snprintf(tfn,64,"/tmp/self_bits_%d.txt",g_dual_frame);
         FILE* tf=fopen(tfn,"w");

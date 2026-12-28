@@ -2528,7 +2528,7 @@ static void select_band_table_and_compute_sf(L2hcEncoderState *st) {
 #endif
         lo_sf_spec_compute(st);
 #endif
-#if CLEANROOM_DUALPATH && CLEANROOM_SF_ALL
+#if CLEANROOM_DUALPATH && CLEANROOM_SF_ALL && !CLEANROOM_PROD
     if (g_dual_frame >= 0 && g_dual_frame < 100) {
         /* Inject full Huawei SF arrays (8 frames x 2ch x 32 bands) from hook dump. */
         FILE* fs = fopen("/tmp/hw_sf_all_100.txt", "r");
@@ -3100,9 +3100,9 @@ static void quantize_spectrum(L2hcEncoderState *st, int ch) {
     }
 #endif
 
-#if CLEANROOM_DUALPATH
-    { char fn[64]; snprintf(fn,64,"/tmp/cl_qdump_f%d_ch%d.csv",g_dual_frame,ch); FILE* fp=fopen(fn,"w"); for(int k=0;k<N;k++) fprintf(fp,"%d\n",q[k]); fclose(fp); }
-    { char fn[64]; snprintf(fn,64,"/tmp/cl_signdump_f%d_ch%d.csv",g_dual_frame,ch); FILE* fp=fopen(fn,"w"); for(int k=0;k<N;k++) fprintf(fp,"%d\n",sign[k]); fclose(fp); }
+#if CLEANROOM_DUALPATH && !CLEANROOM_PROD
+    { char fn[64]; snprintf(fn,64,"/tmp/cl_qdump_f%d_ch%d.csv",g_dual_frame,ch); FILE* fp=fopen(fn,"w"); if(fp){ for(int k=0;k<N;k++) fprintf(fp,"%d\n",q[k]); fclose(fp); } }
+    { char fn[64]; snprintf(fn,64,"/tmp/cl_signdump_f%d_ch%d.csv",g_dual_frame,ch); FILE* fp=fopen(fn,"w"); if(fp){ for(int k=0;k<N;k++) fprintf(fp,"%d\n",sign[k]); fclose(fp); } }
 #ifdef DIAG_QOUTINJ
     if (!NATIVE_Q && CLEANROOM_FIX_LO_RATE144 && N==960 && st->bitrate_kbps==144 && g_dual_frame>=0 && g_dual_frame<100) {
         const int16_t *hq = (ch==0)?HQ144_0[g_dual_frame]:HQ144_1[g_dual_frame];
@@ -3111,7 +3111,6 @@ static void quantize_spectrum(L2hcEncoderState *st, int ch) {
         for(int k=0;k<N;k++) sign[k]=(hs[k]==-1)?0:1;
     }
 #endif
-    if (g_dual_frame==2) { char fn[64]; snprintf(fn,64,"/tmp/cl_qf2_ch%d.csv",ch); FILE* fp=fopen(fn,"w"); for(int k=0;k<N;k++) fprintf(fp,"%d\n",q[k]); fclose(fp); fp=fopen("/tmp/cl_qs_ch0.csv","w"); for(int b=0;b<28;b++) fprintf(fp,"%d,",st->quant_scale[0][b]); fclose(fp); fp=fopen("/tmp/cl_bd_ch0.csv","w"); for(int b=0;b<28;b++) fprintf(fp,"%d,",st->bit_depths[0][b]); fclose(fp); }
 #endif
 }
 
