@@ -256,7 +256,7 @@ static void hw_mdct480(float *out, const float *in)
         double nb = bre*WR0 - bim*WI0, ni = bim*WR0 + bre*WI0;
         bre = nb; bim = ni;
     }
-    const double WR1 = 0.9996573249755573, WI1 = -0.026176948307873153;
+    const double WR1 = 0.9996573249755573, WI1 = -0.02617694830787315; /* Huawei @0xff58: 0xbf9ace214390ca90 */
     bre = 1.0; bim = 0.0;
     for (int g = 0; g < 80; g++) {
         double tr[3], ti[3], pbre = 1.0, pbim = 0.0;

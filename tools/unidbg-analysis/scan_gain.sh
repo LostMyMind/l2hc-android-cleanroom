@@ -1,7 +1,7 @@
 #!/bin/bash
-cd /home/erhii/l2hc_re || exit 1
-CP="/tmp/l2hc_classes:$(cat /tmp/l2hc_cp.txt):/home/erhii/l2hc_re/unidbg/unidbg-android/target/classes"
-SO=/home/erhii/l2hc_re/libl2hcV2_huawei.so
+cd $HOME/l2hc_re || exit 1
+CP="/tmp/l2hc_classes:$(cat /tmp/l2hc_cp.txt):$HOME/l2hc_re/unidbg/unidbg-android/target/classes"
+SO=$HOME/l2hc_re/libl2hcV2_huawei.so
 SRC=.cache/cleanroom-playback/gen_frame_host.c
 ORIG=third_party/l2hc-native/src/l2hc_native.c
 cp "$ORIG" /tmp/l2hc_native.gorig.c

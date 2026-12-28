@@ -320,19 +320,22 @@ static void hw_tw_40x3(int count, int base, const double *tr, const double *ti,
         double a1r=tr[1]*x1r-ti[1]*x1i, a1i=tr[1]*x1i+ti[1]*x1r;
         double a2r=tr[2]*x2r-ti[2]*x2i, a2i=tr[2]*x2i+ti[2]*x2r;
 #if L2HC_HW960_TW40X3_HW_GROUP
-        /* Huawei TwiddleFFT40X3@0x14118-0x14230 double-precision grouping:
-         * o0 sums (a1+a2) before x0; the stride-80 pair uses the common
-         * (x0 - 0.5*S/T) head with W3I*(a1i-a2i) / W3I*(a1r-a2r).
-         * The flat left-to-right sums below differ by 1 ULP on re[30] and
-         * im[330] at F14 (96000/N960/960k), crossing the quantizer boundary
-         * at k=59. */
+        /* Huawei TwiddleFFT40X3@0x14118-0x14230 exact double-precision
+         * grouping: o0 = S + x0, common head = o0 - 1.5*S; both stride-80
+         * outputs add/subtract (a1i-a2i)*W3I / (a2r-a1r)*W3I. The old split
+         * i+s expression differed by 1 ULP on re[420] at F97
+         * (88200/N960/640k, channel 2), flipping PackMDCTRes has_energy. */
         double S = a1r + a2r, T = a1i + a2i;
-        re[i] = (float)(S + x0r);
-        im[i] = (float)(T + x0i);
-        re[i+s] = (float)(x0r + (-0.5*a1r + W3I*a1i) + (-0.5*a2r - W3I*a2i));
-        im[i+s] = (float)(x0i + (-0.5*a1i - W3I*a1r) + (-0.5*a2i + W3I*a2r));
-        re[i+2*s] = (float)((x0r - 0.5*S) - W3I*(a1i - a2i));
-        im[i+2*s] = (float)((x0i - 0.5*T) + W3I*(a1r - a2r));
+        double o0r = S + x0r, o0i = T + x0i;
+        double hdr = o0r - 1.5 * S, hdi = o0i - 1.5 * T;
+        double d2 = (a1i - a2i) * W3I;
+        double d3 = (a2r - a1r) * W3I;
+        re[i] = (float)o0r;
+        im[i] = (float)o0i;
+        re[i+s] = (float)(d2 + hdr);
+        im[i+s] = (float)(d3 + hdi);
+        re[i+2*s] = (float)(hdr - d2);
+        im[i+2*s] = (float)(hdi - d3);
 #else
         // out0 = x0 + a1 + a2
         re[i]   = (float)(x0r + a1r + a2r);

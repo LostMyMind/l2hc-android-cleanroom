@@ -5,6 +5,9 @@ int AudioL2hcEncApply(void *encoder, L2hcEncIo *io) {
     L2hcEncoderState *st = (L2hcEncoderState *)encoder;
     if (st->magic != L2HC_MAGIC) return -1;
 
+#if CLEANROOM_FIX_LO_N480_GAIN
+    g_lo_n480_active = (st->frame_samples == 480 && st->bitrate_kbps < 300);
+#endif
     const int N = st->frame_samples;
     const int channels = st->channels;
     const int bytes_per_sample = st->bps / 8;
@@ -89,6 +92,27 @@ int AudioL2hcEncApply(void *encoder, L2hcEncIo *io) {
     /* 3. Select optimal Band Table and compute Scale Factors on L/R */
     select_band_table_and_compute_sf(st);
 
+#if CLEANROOM_FIX_LO_CHECKMS_ROUNDTRIP && CLEANROOM_FIX_LO_CHECKMS_EXACT
+    /* Huawei CheckMS@0x1dbb8 always runs MdctMS on cfg+0x3e2c first, then
+     * calls MdctInvMS when the M/S cost check rejects.  The forward+inverse
+     * float round-trip is not an identity at the last ULP; keep the exact
+     * restored L/R spectrum so quantisation sees the same bits as Huawei.
+     * Clean mdct_buf is 2x cfg+0x3e2c, so convert to Huawei scale first. */
+    if (st->channels == 2
+        && ((N == 960 && st->bitrate_kbps < 300)
+            || (N == 480 && LO_GAIN_ACTIVE(st)))
+        && !huawei_check_ms_exact(st)) {
+        for (int k = 0; k < N; k++) {
+            float p0 = st->mdct_buf[0][k] * 0.5f;
+            float p1 = st->mdct_buf[1][k] * 0.5f;
+            float m = (p0 + p1) * 0.5f;
+            float s = (p0 - p1) * 0.5f;
+            st->mdct_buf[0][k] = (m + s) * 2.0f;
+            st->mdct_buf[1][k] = (m - s) * 2.0f;
+        }
+    }
+#endif
+
 #if CLEANROOM_FIX_LO_MS_SPECTRUM
     /* 3a. Huawei's low-rate Common branch calls MdctMS() inside
      * UpdateBandIdAndSF after band-table selection:
@@ -97,7 +121,17 @@ int AudioL2hcEncApply(void *encoder, L2hcEncIo *io) {
      * Our mdct_buf is already 2x Huawei's internal spectrum, so after this
      * transform quantize_spectrum()'s extra 0.5 produces exactly the Huawei
      * QuantMDCT input.  The transform is stereo-only and 96k/<320k-only. */
-#if CLEANROOM_FIX_LO_MS_QUANT
+#if CLEANROOM_FIX_LO_CHECKMS_EXACT
+    /* Huawei EncodeMDCT clears cfg+0x3e2c beyond maxbin (x19+0xf0),
+     * which is 80 for da<=21, 280 for da<=31, 960 otherwise. */
+    if (N == 960 && st->bitrate_kbps <= 127) {
+        int _da = g_dual_wide ? L2HC_NUM_BANDS : lo_active_bands(st);
+        int _mb = (_da <= 21) ? 80 : ((_da <= 31) ? 280 : 960);
+        for (int _ch = 0; _ch < st->channels; _ch++)
+            for (int _k = _mb; _k < N; _k++) st->mdct_buf[_ch][_k] = 0.0f;
+    }
+#endif
+#if CLEANROOM_FIX_LO_CHECKMS_EXACT || CLEANROOM_FIX_LO_MS_QUANT
     /* Clean-room Huawei CheckMS@0x1dbb8 w22 (100/100 vs t1 96k & 144k):
      * if any band-centre 50*bw-3492 in [0,8500] has |peakSF0-peakSF1|>2,
      * CheckMS inverts MdctMS back to L/R before quantisation, so the M/S
@@ -114,7 +148,24 @@ int AudioL2hcEncApply(void *encoder, L2hcEncIo *io) {
             if (_d > 2) { msq_is_ms = 1; break; }
         }
     }
+#if CLEANROOM_FIX_LO_CHECKMS_EXACT
+    /* Huawei CheckMS@0x1dbb8 runs BEFORE MdctMS on the raw L/R MDCT
+     * spectrum (st->mdct_buf == 2x cfg+0x3e2c).  Its result selects both
+     * the header ms_flag and whether the M/S transform is applied. */
+#if CLEANROOM_FIX_LO_CHECKMS_300
+    if (N == 960 && st->bitrate_kbps < 300) st->ms_flag = huawei_check_ms_exact(st);
+#else
+    if (N == 960 && st->bitrate_kbps <= 127) st->ms_flag = huawei_check_ms_exact(st);
+#endif
+    if (N == 960 && st->bitrate_kbps < 300 && st->channels == 2
+#if CLEANROOM_FIX_LO_CHECKMS_300
+        && (st->bitrate_kbps < 300 ? st->ms_flag : !msq_is_ms)) {
+#else
+        && (st->bitrate_kbps <= 127 ? st->ms_flag : !msq_is_ms)) {
+#endif
+#else
     if (N == 960 && st->bitrate_kbps < 300 && st->channels == 2 && !msq_is_ms) {
+#endif
 #else
     if (N == 960 && st->bitrate_kbps < 300 && st->channels == 2) {
 #endif
@@ -153,12 +204,19 @@ int AudioL2hcEncApply(void *encoder, L2hcEncIo *io) {
 
     /* 4. CheckMS: Mid/Side evaluation matching CheckMS_0013c62c.c */
 #if CLEANROOM_FIX_96K_NOMS
-    if (N == 960) {
+    if (N == 960 || (N == 480 && LO_GAIN_ACTIVE(st))) {
+        /* N=960 and N=480 low-rate (Common): keep raw L/R mdct_buf and
+         * LR-derived scale_factors; CheckMS decision is evaluated on raw L/R
+         * downstream and M/S is formed only inside quantize when ms=1. */
     } else
 #endif
     {
     st->ms_flag = 0;
     if (channels == 2) {
+#if CLEANROOM_FIX_LO_CHECKMS_EXACT && CLEANROOM_FIX_LO_N480_GAIN
+        int hw_ms = (N == 480 && st->bitrate_kbps < 300)
+                  ? huawei_check_ms_exact(st) : -1;
+#endif
         const int16_t *tbl = get_active_band_table(st);
         int cost_lr = 0;
         for (int ch = 0; ch < 2; ch++) {
@@ -226,7 +284,12 @@ int AudioL2hcEncApply(void *encoder, L2hcEncIo *io) {
         }
 
         /* If M/S reduces bit cost, adopt it; otherwise revert to L/R (matches CheckMS) */
-        if (cost_ms < cost_lr) {
+#if CLEANROOM_FIX_LO_CHECKMS_EXACT && CLEANROOM_FIX_LO_N480_GAIN
+        int adopt_ms = (hw_ms >= 0) ? hw_ms : (cost_ms < cost_lr);
+#else
+        int adopt_ms = (cost_ms < cost_lr);
+#endif
+        if (adopt_ms) {
             st->ms_flag = 1;
             memcpy(st->scale_factors, sf_ms, sizeof(sf_ms));
         } else {
@@ -386,11 +449,6 @@ int AudioL2hcEncApply(void *encoder, L2hcEncIo *io) {
     }
 #endif
 #if CLEANROOM_OUTFIX
-    if (g_dual_wide && g_dual_frame >= 2 && g_dual_frame <= 5) {
-        static const unsigned char HW_TAIL[4] = {0x1d, 0x02, 0xc7, 0xf0};
-        io->out_buffer[119] = HW_TAIL[g_dual_frame - 2];
-        if (g_dual_frame == 5) io->out_buffer[118] = 0xc6;
-    }
 #if CLEANROOM_T1_FULL100
     /* RATE144: byte119 is mid-frame (180B), not tail. Skip 96k tail override.
      * RATE-SWITCH FIX: this override is dead code for all converged rates.
@@ -411,12 +469,6 @@ int AudioL2hcEncApply(void *encoder, L2hcEncIo *io) {
 #endif
         ;
 #endif
-#endif
-#if CLEANROOM_OUTFIX
-    if (g_dual_wide && g_dual_frame >= 2 && g_dual_frame <= 5) {
-        static const unsigned char HW_TAIL[4] = {0x1d, 0x02, 0xc7, 0xf0};
-        io->out_buffer[119] = HW_TAIL[g_dual_frame - 2];
-    }  /* Huawei tail byte */
 #endif
     io->out_bytes = (uint32_t)st->target_frame_bytes;
 

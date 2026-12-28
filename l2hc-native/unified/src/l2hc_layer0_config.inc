@@ -53,6 +53,11 @@
 #ifndef CLEANROOM_FIX_LO_SNS_MS_AUTO
 #define CLEANROOM_FIX_LO_SNS_MS_AUTO 0
 #endif
+/* Reuse exact Huawei CheckMS@0x1dbb8 before MdctSNS1 psy so s0=0.75 when
+ * header ms_flag=1 and 0.5 otherwise (psy runs before CheckMS in Apply). */
+#ifndef CLEANROOM_FIX_LO_SNS_MS_EXACT
+#define CLEANROOM_FIX_LO_SNS_MS_EXACT 0
+#endif
 
 /*
  * Single-variable experiment switch for 96 kHz / 960-frame band-table choice.
@@ -690,6 +695,14 @@ static const int16_t HUAWEI_SF_96K[2][32] = {
 #define CLEANROOM_FIX_48K_RES_HALF 0
 #endif
 
+/* Huawei PackMDCTRes @0x2085c-0x20890 derives the bd<1 has_energy scale as
+ * 256.0f / (float)(int32_t)(1u << ((sf + 7) & 31)) using a 32-bit integer LSL.
+ * For sf <= -8 the shift wraps (sf=-8 -> INT_MIN -> inv_scale < 0), forcing
+ * has_energy=0 on those bands; ldexpf(1.0f, 1-sf) diverges there. Default 0. */
+#ifndef CLEANROOM_FIX_48K_RES_INV_SCALE
+#define CLEANROOM_FIX_48K_RES_INV_SCALE 0
+#endif
+
 
 /*
  * Candidate: quant_scale sign convention. Huawei stores scale=|global_gain|
@@ -784,6 +797,126 @@ static const int16_t HUAWEI_SF_96K[2][32] = {
 #ifndef CLEANROOM_FIX_LO_ROUGH_SHARED_W
 #define CLEANROOM_FIX_LO_ROUGH_SHARED_W 0
 #endif
+#ifndef CLEANROOM_FIX_LO_FLAG_AUTO
+#define CLEANROOM_FIX_LO_FLAG_AUTO 0
+#endif
+#ifndef CLEANROOM_FIX_LO_SILENCE_ZERO
+#define CLEANROOM_FIX_LO_SILENCE_ZERO 0
+#endif
+#ifndef CLEANROOM_FIX_LO_W3_X24
+#define CLEANROOM_FIX_LO_W3_X24 0
+#endif
+#ifndef CLEANROOM_FIX_LO_W3_ACTIVE
+#define CLEANROOM_FIX_LO_W3_ACTIVE 0
+#endif
+#ifndef CLEANROOM_FIX_LO_W3_ACTIVE_DA2
+#define CLEANROOM_FIX_LO_W3_ACTIVE_DA2 0
+#endif
+#ifndef CLEANROOM_FIX_LO_W3_X24_DA2
+#define CLEANROOM_FIX_LO_W3_X24_DA2 0
+#endif
+#ifndef CLEANROOM_FIX_LO_W3_MAXBIN
+#define CLEANROOM_FIX_LO_W3_MAXBIN 0
+#endif
+#ifndef CLEANROOM_FIX_LO_W3_MAXBIN_300
+#define CLEANROOM_FIX_LO_W3_MAXBIN_300 0
+#endif
+#ifndef CLEANROOM_FIX_LO_WIDE_300
+#define CLEANROOM_FIX_LO_WIDE_300 0
+#endif
+#ifndef CLEANROOM_FIX_LO_QMAX_ZERO2_300
+#define CLEANROOM_FIX_LO_QMAX_ZERO2_300 0
+#endif
+#ifndef CLEANROOM_FIX_LO_CHECKMS_300
+#define CLEANROOM_FIX_LO_CHECKMS_300 0
+#endif
+#ifndef CLEANROOM_FIX_LO_SNS_MS_300
+#define CLEANROOM_FIX_LO_SNS_MS_300 0
+#endif
+#ifndef CLEANROOM_FIX_LO_W3_ACTIVE_144
+#define CLEANROOM_FIX_LO_W3_ACTIVE_144 0
+#endif
+#ifndef CLEANROOM_FIX_LO_MS_WIDE_300
+#define CLEANROOM_FIX_LO_MS_WIDE_300 0
+#endif
+#ifndef CLEANROOM_FIX_LO_WIDE_NB32
+#define CLEANROOM_FIX_LO_WIDE_NB32 0
+#endif
+#ifndef CLEANROOM_FIX_LO_TAIL_QS_THR
+#define CLEANROOM_FIX_LO_TAIL_QS_THR 0
+#endif
+#ifndef CLEANROOM_FIX_LO_CALCPSY_CLAMP
+#define CLEANROOM_FIX_LO_CALCPSY_CLAMP 0
+#endif
+#ifndef CLEANROOM_FIX_LO_STAGEA_GOAL5
+#define CLEANROOM_FIX_LO_STAGEA_GOAL5 0
+#endif
+#ifndef CLEANROOM_FIX_LO_TAIL_SILENT_BR
+#define CLEANROOM_FIX_LO_TAIL_SILENT_BR 0
+#endif
+#ifndef CLEANROOM_FIX_LO_COST_EXACT
+#define CLEANROOM_FIX_LO_COST_EXACT 0
+#endif
+#ifndef CLEANROOM_FIX_LO_COST_SF_CLAMP
+#define CLEANROOM_FIX_LO_COST_SF_CLAMP 0
+#endif
+
+#ifndef CLEANROOM_FIX_LO_TAIL_PEAK_ORDER
+#define CLEANROOM_FIX_LO_TAIL_PEAK_ORDER 0
+#endif
+
+#ifndef CLEANROOM_FIX_LO_WIDE_SF_NO_SMOOTH
+#define CLEANROOM_FIX_LO_WIDE_SF_NO_SMOOTH 0
+#endif
+
+#ifndef CLEANROOM_FIX_LO_WIDE_CHECKDIFFSF
+#define CLEANROOM_FIX_LO_WIDE_CHECKDIFFSF 0
+#endif
+#ifndef CLEANROOM_FIX_LO_WIDE_EXACT
+#define CLEANROOM_FIX_LO_WIDE_EXACT 0
+#endif
+#ifndef CLEANROOM_FIX_LO_HEAD_W3
+#define CLEANROOM_FIX_LO_HEAD_W3 0
+#endif
+#ifndef CLEANROOM_FIX_LO_WIDE_N32
+#define CLEANROOM_FIX_LO_WIDE_N32 0
+#endif
+#ifndef CLEANROOM_FIX_LO_WIDE_PSY
+#define CLEANROOM_FIX_LO_WIDE_PSY 0
+#endif
+#ifndef CLEANROOM_FIX_LO_HEAD_EXACT
+#define CLEANROOM_FIX_LO_HEAD_EXACT 0
+#endif
+#ifndef CLEANROOM_FIX_LO_SF_W3_MAXBIN
+#define CLEANROOM_FIX_LO_SF_W3_MAXBIN 0
+#endif
+#ifndef CLEANROOM_FIX_LO_QMAX_ZERO2
+#define CLEANROOM_FIX_LO_QMAX_ZERO2 0
+#endif
+#ifndef CLEANROOM_FIX_LO_WIDE_QCLAMP
+#define CLEANROOM_FIX_LO_WIDE_QCLAMP 0
+#endif
+#ifndef CLEANROOM_FIX_LO_SF_MS_W22
+#define CLEANROOM_FIX_LO_SF_MS_W22 0
+#endif
+#ifndef CLEANROOM_FIX_LO_SF_DIFF_HUF
+#define CLEANROOM_FIX_LO_SF_DIFF_HUF 0
+#endif
+#ifndef CLEANROOM_FIX_LO_DEM_EXACT
+#define CLEANROOM_FIX_LO_DEM_EXACT 0
+#endif
+#ifndef CLEANROOM_FIX_LO_DEM_HWEXACT
+#define CLEANROOM_FIX_LO_DEM_HWEXACT 0
+#endif
+#ifndef CLEANROOM_FIX_LO_DEM_TIE
+#define CLEANROOM_FIX_LO_DEM_TIE 0
+#endif
+#ifndef CLEANROOM_FIX_LO_WIDE_SIGN
+#define CLEANROOM_FIX_LO_WIDE_SIGN 0
+#endif
+#ifndef CLEANROOM_FIX_LO_MS_EXACT
+#define CLEANROOM_FIX_LO_MS_EXACT 0
+#endif
 #ifndef CLEANROOM_TRACE_LO_DEM
 #define CLEANROOM_TRACE_LO_DEM 0
 #endif
@@ -864,6 +997,9 @@ static const int16_t HUAWEI_SF_96K[2][32] = {
  * MdctSNS1 spectral-noise-shaping integer algorithm (99% bit-exact). */
 #ifndef CLEANROOM_FIX_LO_SNS_PSY
 #define CLEANROOM_FIX_LO_SNS_PSY 0
+#endif
+#ifndef CLEANROOM_FIX_LO_CHECKMS_ROUNDTRIP
+#define CLEANROOM_FIX_LO_CHECKMS_ROUNDTRIP 0
 #endif
 
 #ifndef CLEANROOM_FIX_LO_SF_ENDM1
@@ -1062,4 +1198,62 @@ typedef struct {
 
 #ifndef CLEANROOM_FIX_LO_RATE144
 #define CLEANROOM_FIX_LO_RATE144 0
+#endif
+
+#ifndef CLEANROOM_FIX_LO_CHECKMS_EXACT
+#define CLEANROOM_FIX_LO_CHECKMS_EXACT 0
+#endif
+
+/* Huawei w3=1 (80-bin bandwidth) low-rate frames use a 6-bit tighter
+ * gain/frac goal than the generic target_frame_bits+33 reservoir target.
+ * Guarded to N=960 / br<300 / !g_dual_wide / g_lo_w3==1 in joint_exact_goal. */
+#ifndef CLEANROOM_FIX_LO_GOAL_W3
+#define CLEANROOM_FIX_LO_GOAL_W3 0
+#endif
+
+/* Extend the N=960 low-rate (<300 kbps) gain/rough search to N=480.
+ * Huawei L2hcEncoder routes both N=960 and N=480 low bitrates through the same
+ * EncoderForCommon -> EncodeMDCT path with identical rough/exact goals. */
+#ifndef CLEANROOM_FIX_LO_N480_GAIN
+#define CLEANROOM_FIX_LO_N480_GAIN 0
+#endif
+#ifndef CLEANROOM_FIX_LO_N480_FLAG
+#define CLEANROOM_FIX_LO_N480_FLAG 0
+#endif
+/* Machine-code faithful Huawei UpdatePsyQuantScaleQuater@0x17840 N=480
+ * demotion: w[b]=(BD+2)*(-6*BD+4*(2*SF-prev-next)), budget=(sum W[BD>0]*frac)>>3,
+ * spend W[best] per step; suppress the second tail-first demotion in
+ * quantize_spectrum and route exact-bits through the low-rate SFRET path. */
+#ifndef CLEANROOM_FIX_LO_DEM_HW480
+#define CLEANROOM_FIX_LO_DEM_HW480 0
+#endif
+/* Huawei low-rate QuantMDCT@0x17be8 quantises the M/S spectrum
+ * ((L+R)*0.25 / (L-R)*0.25) when ms_flag=1, not raw L/R*0.5. */
+#ifndef CLEANROOM_FIX_LO_QUANT_MS
+#define CLEANROOM_FIX_LO_QUANT_MS 0
+#endif
+/* Huawei N=480 low-rate Pack1TupThreeSign/Pack2TupTwoSign/Pack4TupOneSign
+ * (0x21388 / 0x20f00 / 0x20b8c): inline sign masks + budget per pass. */
+#ifndef CLEANROOM_FIX_LO_PACK_SIGN480
+#define CLEANROOM_FIX_LO_PACK_SIGN480 0
+#endif
+/* Huawei N=480 low-rate SF/quantization spectrum is capped by the w3
+ * bandwidth (80/160/280), not the full 480 bins. */
+#ifndef CLEANROOM_FIX_LO_W3_MAXBIN480
+#define CLEANROOM_FIX_LO_W3_MAXBIN480 0
+#endif
+/* Huawei UpdateBandIdAndSF@0x1d220 c1012=0 candidate band-table cost. */
+#ifndef CLEANROOM_FIX_LO_C0_SEL480
+#define CLEANROOM_FIX_LO_C0_SEL480 0
+#endif
+#if CLEANROOM_FIX_LO_N480_GAIN
+extern int g_lo_n480_active;
+#if CLEANROOM_FIX_LO_N480_FLAG
+extern int g_lo_n480_flag;
+#define LO_GAIN_ACTIVE(st) ((st)->bitrate_kbps < 300 && ((st)->frame_samples == 960 || g_lo_n480_flag))
+#else
+#define LO_GAIN_ACTIVE(st) ((st)->bitrate_kbps < 300)
+#endif
+#else
+#define LO_GAIN_ACTIVE(st) ((st)->frame_samples == 960 && (st)->bitrate_kbps < 300)
 #endif

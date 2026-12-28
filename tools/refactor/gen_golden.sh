@@ -1,8 +1,8 @@
 #!/bin/bash
 # Generate frozen golden bitstreams on the analysis machine using the converged
 # attack-build macros. Run AFTER uploading refactor/src and building /tmp/gf_golden.
-# Produces /home/erhii/l2hc_re/refactor/golden/manifest.txt with per-frame md5.
-cd /home/erhii/l2hc_re/refactor || exit 1
+# Produces $HOME/l2hc_re/refactor/golden/manifest.txt with per-frame md5.
+cd $HOME/l2hc_re/refactor || exit 1
 G=./golden
 mkdir -p "$G"
 GF=/tmp/gf_golden

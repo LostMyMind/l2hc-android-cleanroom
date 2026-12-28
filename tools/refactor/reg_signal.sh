@@ -2,8 +2,8 @@
 # 多信号低码率对拍：华为 oracle vs 自产工具（无 FULLINJ 注入）。
 # 用法: reg_signal.sh <our_tool> <br> [frames] [sig1 sig2 ...]
 # 信号从 /tmp/realmus/<sig>.pcm 读取；oracle 现场生成（同一 PCM，避免 PRNG 假象）。
-cd /home/erhii/l2hc_re || exit 1
-CP="/tmp/l2hc_classes2:/tmp/l2hc_classes:$(cat /tmp/l2hc_cp.txt):/home/erhii/l2hc_re/unidbg/unidbg-android/target/classes"
+cd $HOME/l2hc_re || exit 1
+CP="/tmp/l2hc_classes2:/tmp/l2hc_classes:$(cat /tmp/l2hc_cp.txt):$HOME/l2hc_re/unidbg/unidbg-android/target/classes"
 HW="$HOME/l2hc_re/libl2hcV2_huawei.so"
 TOOL=${1:-/tmp/gf_util_base}
 BR=${2:-96}

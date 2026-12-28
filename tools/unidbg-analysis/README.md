@@ -28,7 +28,7 @@ continue on a fresh machine.
 - **`bitcount_model.py`** — Python model of Huawei's bit packing, for searching
   scale/gain candidates offline.
 - **`dump_*.sh`, `build_trace.sh`, `trace_latest.sh`** — remote helpers that run
-  on the Ubuntu analysis box (see the handover doc for connection details).
+  on the Ubuntu analysis box; connection details are intentionally not tracked.
 - **`*.csv`, `*.txt`** — ground-truth dumps (Huawei spec, BD/QS, pack instruction
   streams, table values). Treat these as reference data.
 
@@ -41,5 +41,5 @@ continue on a fresh machine.
 - Android NDK clang for the on-device C tools
 - A rooted Android device with the so pushed to `/data/local/tmp/`
 
-See `docs/HANDOVER.md` (in this repo) for machine/network setup and the current
-technical status.
+Machine/network setup and credentials are intentionally not tracked in this
+repository.

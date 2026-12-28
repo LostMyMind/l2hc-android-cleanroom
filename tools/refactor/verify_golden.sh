@@ -2,13 +2,13 @@
 # Verify current refactor/src still produces the frozen golden bitstreams.
 # Run on the analysis machine. Rebuilds with canonical macros, regenerates all
 # golden cases into a temp dir, compares each .bin against the frozen manifest.
-cd /home/erhii/l2hc_re/refactor || exit 1
+cd $HOME/l2hc_re/refactor || exit 1
 G=./golden
 TMP=./golden_check
 rm -rf "$TMP"; mkdir -p "$TMP"
 
 # rebuild from current source
-./build_golden.sh /tmp/gf_check driver.c /home/erhii/l2hc_re/refactor/src >/dev/null 2>&1 || { echo "BUILD_FAIL"; exit 1; }
+./build_golden.sh /tmp/gf_check driver.c $HOME/l2hc_re/refactor/src >/dev/null 2>&1 || { echo "BUILD_FAIL"; exit 1; }
 GF=/tmp/gf_check
 
 # regenerate using the same case list as gen_golden.sh, into TMP
