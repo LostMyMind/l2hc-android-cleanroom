@@ -488,7 +488,7 @@ static void pack_lo_tail_res(L2hcEncoderState *st, L2hcBitWriter *w, int budget)
 #if CLEANROOM_FIX_LO_TAIL_SILENT_BR
     /* Huawei PackMDCTRes silent branch only applies to <=127 kbps; at 256k
      * gain=-8/frac=0 is a valid non-silent frame requiring true residual bits. */
-    if (st->bitrate_kbps <= 127 && st->ch_scale[0] == -8 && st->ch_scale[1] == -8 && st->frac_gain == 0) {
+    if (L2HC_EFF_BR(st) <= 127 && st->ch_scale[0] == -8 && st->ch_scale[1] == -8 && st->frac_gain == 0) {
 #else
     if (st->ch_scale[0] == -8 && st->ch_scale[1] == -8 && st->frac_gain == 0) {
 #endif
@@ -738,7 +738,7 @@ static void pack_frame(L2hcEncoderState *st, L2hcBitWriter *w) {
 #if CLEANROOM_FIX_LO_N480_GAIN
 #define L2HC_IS_LO_RATE(st) (LO_GAIN_ACTIVE(st))
 #else
-#define L2HC_IS_LO_RATE(st) ((st)->frame_samples == 960 && (st)->bitrate_kbps < 300)
+#define L2HC_IS_LO_RATE(st) ((st)->frame_samples == 960 && L2HC_EFF_BR(st) < 300)
 #endif
 #else
 #define L2HC_IS_LO_RATE(st) 0
@@ -765,7 +765,7 @@ static void pack_frame(L2hcEncoderState *st, L2hcBitWriter *w) {
 #else
         bw_write(w, g_dual_wide ? 0 : 1, 1);
 #endif
-        bw_write(w, (uint64_t)st->ms_flag, 1);
+        if (st->channels == 2) bw_write(w, (uint64_t)st->ms_flag, 1);
 #else
         bw_write(w, 1, 1);
         if (st->channels == 2) bw_write(w, st->ms_flag, 1);
@@ -789,7 +789,7 @@ static void pack_frame(L2hcEncoderState *st, L2hcBitWriter *w) {
     } else
 #endif
 #if CLEANROOM_FIX_LO_BITRATE_FLAG
-    bw_write(w, (st->frame_samples == 960 && st->bitrate_kbps < 300) ? 1 : 0, 1);
+    bw_write(w, (st->frame_samples == 960 && L2HC_EFF_BR(st) < 300) ? 1 : 0, 1);
 #else
     bw_write(w, 0, 1);
 #endif
@@ -850,7 +850,7 @@ static void pack_frame(L2hcEncoderState *st, L2hcBitWriter *w) {
     }
 #endif
 #if CLEANROOM_FIX_LO_HEADER && CLEANROOM_FIX_LO_SELTABLE
-    const int pack_phases = (st->frame_samples == 960 && st->bitrate_kbps < 300) ? 3 : 1;
+    const int pack_phases = (st->frame_samples == 960 && L2HC_EFF_BR(st) < 300) ? 3 : 1;
 #else
     const int pack_phases = 1;
 #endif
@@ -1526,7 +1526,7 @@ static void pack_frame(L2hcEncoderState *st, L2hcBitWriter *w) {
 
     /* 6. PackMDCTRes: fine residual bits across ranked bands (matches Ghidra PackMDCTResBranch_0013e648) */
 #if CLEANROOM_FIX_LO_SILENCE_ZERO
-    if (st->frame_samples == 960 && st->bitrate_kbps <= 127
+    if (st->frame_samples == 960 && L2HC_EFF_BR(st) <= 127
         && st->ch_scale[0] == -8 && st->ch_scale[1] == -8 && st->frac_gain == 0) {
         int rem = st->target_frame_bits - w->total_bits;
         while (rem > 0) { int n = rem > 64 ? 64 : rem; bw_write(w, 0ULL, n); rem -= n; }

@@ -6,7 +6,7 @@ int AudioL2hcEncApply(void *encoder, L2hcEncIo *io) {
     if (st->magic != L2HC_MAGIC) return -1;
 
 #if CLEANROOM_FIX_LO_N480_GAIN
-    g_lo_n480_active = (st->frame_samples == 480 && st->bitrate_kbps < 300);
+    g_lo_n480_active = (st->frame_samples == 480 && L2HC_EFF_BR(st) < 300);
 #endif
     const int N = st->frame_samples;
     const int channels = st->channels;
@@ -98,7 +98,7 @@ int AudioL2hcEncApply(void *encoder, L2hcEncIo *io) {
      * restored L/R spectrum so quantisation sees the same bits as Huawei.
      * Clean mdct_buf is 2x cfg+0x3e2c, so convert to Huawei scale first. */
     if (st->channels == 2
-        && ((N == 960 && st->bitrate_kbps < 300)
+        && ((N == 960 && L2HC_EFF_BR(st) < 300)
             || (N == 480 && LO_GAIN_ACTIVE(st)))
         && !huawei_check_ms_exact(st)) {
         for (int k = 0; k < N; k++) {
@@ -123,7 +123,7 @@ int AudioL2hcEncApply(void *encoder, L2hcEncIo *io) {
 #if CLEANROOM_FIX_LO_CHECKMS_EXACT
     /* Huawei EncodeMDCT clears cfg+0x3e2c beyond maxbin (x19+0xf0),
      * which is 80 for da<=21, 280 for da<=31, 960 otherwise. */
-    if (N == 960 && st->bitrate_kbps <= 127) {
+    if (N == 960 && L2HC_EFF_BR(st) <= 127) {
         int _da = g_dual_wide ? L2HC_NUM_BANDS : lo_active_bands(st);
         int _mb = (_da <= 21) ? 80 : ((_da <= 31) ? 280 : 960);
         for (int _ch = 0; _ch < st->channels; _ch++)
@@ -136,7 +136,7 @@ int AudioL2hcEncApply(void *encoder, L2hcEncIo *io) {
      * CheckMS inverts MdctMS back to L/R before quantisation, so the M/S
      * transform below must be skipped.  Same predicate as header ms_flag. */
     int msq_is_ms = 0;
-    if (N == 960 && st->bitrate_kbps < 300 && g_dual_frame >= 0) {
+    if (N == 960 && L2HC_EFF_BR(st) < 300 && g_dual_frame >= 0) {
         const int16_t *_ct = &BAND_480_LOW_BR[st->band_table_idx*33];
         for (int _b = 0; _b < 32; _b++) {
             int _bw = (_ct[_b] + _ct[_b+1] - 1) >> 1;
@@ -152,21 +152,21 @@ int AudioL2hcEncApply(void *encoder, L2hcEncIo *io) {
      * spectrum (st->mdct_buf == 2x cfg+0x3e2c).  Its result selects both
      * the header ms_flag and whether the M/S transform is applied. */
 #if CLEANROOM_FIX_LO_CHECKMS_300
-    if (N == 960 && st->bitrate_kbps < 300) st->ms_flag = huawei_check_ms_exact(st);
+    if (N == 960 && L2HC_EFF_BR(st) < 300) st->ms_flag = huawei_check_ms_exact(st);
 #else
-    if (N == 960 && st->bitrate_kbps <= 127) st->ms_flag = huawei_check_ms_exact(st);
+    if (N == 960 && L2HC_EFF_BR(st) <= 127) st->ms_flag = huawei_check_ms_exact(st);
 #endif
-    if (N == 960 && st->bitrate_kbps < 300 && st->channels == 2
+    if (N == 960 && L2HC_EFF_BR(st) < 300 && st->channels == 2
 #if CLEANROOM_FIX_LO_CHECKMS_300
-        && (st->bitrate_kbps < 300 ? st->ms_flag : !msq_is_ms)) {
+        && (L2HC_EFF_BR(st) < 300 ? st->ms_flag : !msq_is_ms)) {
 #else
-        && (st->bitrate_kbps <= 127 ? st->ms_flag : !msq_is_ms)) {
+        && (L2HC_EFF_BR(st) <= 127 ? st->ms_flag : !msq_is_ms)) {
 #endif
 #else
-    if (N == 960 && st->bitrate_kbps < 300 && st->channels == 2 && !msq_is_ms) {
+    if (N == 960 && L2HC_EFF_BR(st) < 300 && st->channels == 2 && !msq_is_ms) {
 #endif
 #else
-    if (N == 960 && st->bitrate_kbps < 300 && st->channels == 2) {
+    if (N == 960 && L2HC_EFF_BR(st) < 300 && st->channels == 2) {
 #endif
         for (int k = 0; k < N; k++) {
             float l = st->mdct_buf[0][k];
@@ -213,7 +213,7 @@ int AudioL2hcEncApply(void *encoder, L2hcEncIo *io) {
     st->ms_flag = 0;
     if (channels == 2) {
 #if CLEANROOM_FIX_LO_CHECKMS_EXACT && CLEANROOM_FIX_LO_N480_GAIN
-        int hw_ms = (N == 480 && st->bitrate_kbps < 300)
+        int hw_ms = (N == 480 && L2HC_EFF_BR(st) < 300)
                   ? huawei_check_ms_exact(st) : -1;
 #endif
         const int16_t *tbl = get_active_band_table(st);

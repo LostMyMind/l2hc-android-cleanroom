@@ -1077,7 +1077,7 @@ static const int16_t HUAWEI_SF_96K[2][32] = {
 #ifndef CLEANROOM_FIX_96K_MULTIRATE
 #define CLEANROOM_FIX_96K_MULTIRATE 0
 #endif
-#define L2HC96_RATE_GOAL(st) ((st)->target_frame_bits / 2 - 4)
+#define L2HC96_RATE_GOAL(st) ((st)->channels == 1 ? (st)->target_frame_bits - 7 : (st)->target_frame_bits / 2 - 4)
 
 /* Huawei UpdateBandIdAndSF band-table selection cost uses a bitrate-dependent
  * SF floor: cost += width * max(sf, PSY_COST_THR). Reversed via PsyCostHook at
@@ -1134,7 +1134,7 @@ static const int16_t HUAWEI_SF_96K[2][32] = {
  * Verified by runtime hook and full 901-bitrate sweep (EXACT 377 -> 676/901). */
 #define L2HC96_PSY_THR_OF(st) \
     (((st)->frame_samples == 960 || (st)->frame_samples == 480) ? \
-        ((4 - (st)->bitrate_kbps / 100) > 0 ? 0 : (4 - (st)->bitrate_kbps / 100)) : \
+        ((4 - L2HC_EFF_BR(st) / 100) > 0 ? 0 : (4 - L2HC_EFF_BR(st) / 100)) : \
         CLEANROOM_FIX_96K_PSY_COST_THR)
 #else
 #define L2HC96_PSY_THR_OF(st) (CLEANROOM_FIX_96K_PSY_COST_THR)
@@ -1204,10 +1204,16 @@ typedef struct {
 extern int g_lo_n480_active;
 #if CLEANROOM_FIX_LO_N480_FLAG
 extern int g_lo_n480_flag;
-#define LO_GAIN_ACTIVE(st) ((st)->bitrate_kbps < 300 && ((st)->frame_samples == 960 || g_lo_n480_flag))
+#define L2HC_EFF_BR(st) ((st)->channels > 0 ? ((st)->bitrate_kbps * 2) / (st)->channels : (st)->bitrate_kbps)
+
+#define LO_GAIN_ACTIVE(st) (L2HC_EFF_BR(st) < 300 && ((st)->frame_samples == 960 || g_lo_n480_flag))
 #else
-#define LO_GAIN_ACTIVE(st) ((st)->bitrate_kbps < 300)
+#define L2HC_EFF_BR(st) ((st)->channels > 0 ? ((st)->bitrate_kbps * 2) / (st)->channels : (st)->bitrate_kbps)
+
+#define LO_GAIN_ACTIVE(st) (L2HC_EFF_BR(st) < 300)
 #endif
 #else
-#define LO_GAIN_ACTIVE(st) ((st)->frame_samples == 960 && (st)->bitrate_kbps < 300)
+#define L2HC_EFF_BR(st) ((st)->channels > 0 ? ((st)->bitrate_kbps * 2) / (st)->channels : (st)->bitrate_kbps)
+
+#define LO_GAIN_ACTIVE(st) ((st)->frame_samples == 960 && L2HC_EFF_BR(st) < 300)
 #endif

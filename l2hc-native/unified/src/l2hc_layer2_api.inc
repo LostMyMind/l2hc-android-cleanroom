@@ -31,6 +31,32 @@ int AudioL2hcEncSetParam(void *encoder, const L2hcEncParam *param) {
     L2hcEncoderState *st = (L2hcEncoderState *)encoder;
     if (st->magic != L2HC_MAGIC) return -1;
 
+    /* Huawei CheckEncParam@0x19100 validation order / return codes.
+     * Match its rejection behavior before mutating encoder state:
+     * rate -13, bps -14, channels -15, frame_samples -16, bitrate -17.
+     * Legal frame size is tied to rate (44.1/48k -> 480, 88.2/96k -> 960).
+     * Bitrate range is [48*channels, 498*channels] kbps, which rejects
+     * mono 640/960 (max 498 for 1ch) while allowing all stereo <= 996. */
+    const int ch = param->channels;
+    if (param->sample_rate != 44100 && param->sample_rate != 48000 &&
+        param->sample_rate != 88200 && param->sample_rate != 96000) {
+        return -13;
+    }
+    if (param->bps != 16 && param->bps != 24 && param->bps != 32) {
+        return -14;
+    }
+    if (ch != 1 && ch != 2) {
+        return -15;
+    }
+    if (param->sample_rate == 44100 || param->sample_rate == 48000) {
+        if (param->frame_samples != 480) return -16;
+    } else {
+        if (param->frame_samples != 960) return -16;
+    }
+    if (param->bitrate_kbps < 48 * ch || param->bitrate_kbps > 498 * ch) {
+        return -17;
+    }
+
     st->sample_rate = param->sample_rate;
     st->bps = param->bps;
     st->channels = param->channels;
@@ -90,7 +116,7 @@ int AudioL2hcEncSetParam(void *encoder, const L2hcEncParam *param) {
 
 static inline const int16_t *get_active_band_table(const L2hcEncoderState *st) {
 #if CLEANROOM_FIX_LO_BANDTAB
-    if (st->frame_samples == 960 && st->bitrate_kbps < 300)
+    if (st->frame_samples == 960 && L2HC_EFF_BR(st) < 300)
         return &BAND_480_LOW_BR[st->band_table_idx * 33];
 #endif
     if (st->frame_samples == 480) {
