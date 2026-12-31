@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build the unified clean-room L2HC encoder as an arm64 Android shared library.
+# Build the unified clean-room L2HC encoder/decoder as an arm64 Android shared library.
 # One source tree + one macro set from build.sh produces the host test binary
 # and the production Android SO.
 set -euo pipefail
@@ -50,5 +50,5 @@ DEFS="$(grep -oE '\-D[A-Za-z0-9_]+(=[^ \\]+)?' "$HERE/build.sh" | sort -u | tr '
   -Wl,--pack-dyn-relocs=android -Wl,--no-undefined -Wl,-z,relro -Wl,-z,now \
   -Wl,-z,noexecstack -Wl,--version-script="$HERE/exports.map" -Wl,-s \
   $DEFS -I "$HERE/src" \
-  "$HERE/src/l2hc_native.c" "$HERE/getparam_shim.c" -o "$OUT" -lm
+  "$HERE/src/l2hc_native.c" "$HERE/src/l2hc_decoder.c" "$HERE/getparam_shim.c" -o "$OUT" -lm
 echo "built $OUT"

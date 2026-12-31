@@ -1,8 +1,9 @@
-# Unified L2HC encoder (single binary, runtime rate dispatch)
+# Unified L2HC encoder/decoder (single binary, runtime rate dispatch)
 
-本目录是 **L2HC 编码器的唯一正式交付源码树**。一份 C 源码 + 一组来自 `build.sh`
-的编译宏，可以生成 host 回归二进制和 Android arm64 生产 SO；运行时由
-`AudioL2hcEncSetParam` 传入的采样率、帧长与码率动态选择路径。
+本目录是 **L2HC 编解码器的唯一正式交付源码树**。一份 C 源码 + 一组来自 `build.sh`
+的编译宏，可以生成 host 回归二进制和 Android arm64 生产 SO；编码器由
+`AudioL2hcEncSetParam` 传入的采样率、帧长与码率动态选择路径，解码器通过五个
+`AudioL2hcDec*` ABI 提供与华为原厂对齐的解码能力。
 
 ## 状态
 
@@ -11,12 +12,20 @@
 逐帧逐字节对拍全部为 0 差。所有决策由洁净室实现自行计算，不依赖逐帧真值表或厂商 SO；
 逆向期 oracle 表、注入块、逐帧调试文件和未启用的实验分支已移除。
 
+解码器部分已补齐 `AudioL2hcDecGetSize` / `AudioL2hcDecInit` / `AudioL2hcDecSetParam` /
+`AudioL2hcDecApply` / `AudioL2hcDecGetParam` 五个 ABI；默认参数、错误码、对齐校验、帧头
+校验、帧后 `GetParam` 与 `out_bytes` 行为按原厂 ABI 实现。44.1 / 48 / 88.2 / 96 kHz、
+单/双声道、16/24/32-bit 输出及 96 kHz 高成本双单声道子流的 12 组原厂向量在 host 上逐字节
+一致（`diffBytes=0`），arm64 真机抽测 48k / 96k 各 30 帧也逐字节一致。
+
 支持范围：
 
-- 44.1 kHz / N=480、48 kHz / N=480、88.2 kHz / N=960、96 kHz / N=960；
+- 编码：44.1 kHz / N=480、48 kHz / N=480、88.2 kHz / N=960、96 kHz / N=960；
 - 96 / 128 / 144 / 256 / 320 / 640 / 960 kbps 主档位，以及 160 / 192 / 224 / 288 /
   384 / 480 / 512 / 768 / 896 与 97 / 129 / 191 / 255 / 299 / 321 / 641 / 961 等抽样档位；
-- 同一编码器实例可在不同码率间切换，切换段输出与独立编码同一段一致。
+- 同一编码器实例可在不同码率间切换，切换段输出与独立编码同一段一致；
+- 解码：44.1 / 48 / 88.2 / 96 kHz，N=480 / 960，单/双声道，16/24/32-bit PCM 输出，
+  以及 96 kHz 高成本（双单声道子流）路径。
 
 ## 构建
 
@@ -38,9 +47,9 @@ NDK_CLANG=/path/to/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/clang bash buil
 - `-ffp-contract=off -O2 -fPIC`
 - `-fstack-protector-strong -D_FORTIFY_SOURCE=2`
 - `-Wl,--pack-dyn-relocs=android -Wl,--no-undefined -Wl,-z,relro -Wl,-z,now -Wl,-z,noexecstack`
-- `exports.map`：仅导出 `AudioL2hcEncGetSize`、`AudioL2hcEncInit`、
-  `AudioL2hcEncSetParam`、`AudioL2hcEncApply`、`AudioL2hcEncGetParam` 五个 ABI 符号，
-  隐藏内部实现和全局变量；同时以 `-Wl,-s` 去除调试符号。
+- `exports.map`：导出 `AudioL2hcEnc*` 与 `AudioL2hcDec*` 共十个 ABI 符号
+  （GetSize / Init / SetParam / Apply / GetParam），隐藏内部实现和全局变量；
+  同时以 `-Wl,-s` 去除调试符号。
 
 生产构建包含 `-DCLEANROOM_PROD=1`，所有调试文件写入与追踪代码在编译期禁用；
 生成的 SO 只依赖 Android libc/libm，不引用 `fopen`/`fprintf`/`stderr` 等调试 I/O。
