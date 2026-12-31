@@ -2,6 +2,7 @@
  * L2HC clean-room decoder (native C).
  * Public ABI matching Huawei libl2hcV2 decoder symbols.
  *
+ * Developed by 极昼D.
  * SPDX-License-Identifier: MIT
  */
 #include "l2hc_native.h"
@@ -11,15 +12,22 @@
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
-#include <stdio.h>
 
 #define L2HC_DEC_STATE_MAGIC 0x49825349u
 #define L2HC_DEC_STATE_GUARD 0x5A5A5A5Au
 #define L2HC_DEC_MAX_N 960
 
+/* Huawei's decoder keeps a process-global PCM delay line in .bss that is
+ * shared by all decoder instances and is not cleared by AudioL2hcDecInit.
+ * Mirror that behaviour exactly: each frame loads 4*N floats from this
+ * buffer into the state PCM area before IMDCT/window-add, stores them back
+ * before output, then shifts both state and global windows left by N. */
+float g_l2hc_dec_pcm[2][2 * L2HC_DEC_MAX_N];
 typedef struct {
     uint32_t magic;
     uint32_t guard;
+    uint16_t reinit_flags;
+    uint16_t reserved_pad;
     int32_t sample_rate;
     int16_t bits;
     int16_t channels;
@@ -36,26 +44,45 @@ typedef struct {
     float spec[2][L2HC_DEC_MAX_N];
     float imdct[2][2 * L2HC_DEC_MAX_N];
     float pcm[2][2 * L2HC_DEC_MAX_N];
+    void *legacy_ctx;
 } L2hcDecoderState;
+
+extern int l2hc_dec_legacy_frame(void **ctx_slot, float *global_pcm, int rate,
+                                 int ch, int N, int bits, uint8_t *out,
+                                 const uint8_t *in, int in_bytes, int algo, int mode);
 
 typedef struct {
     const uint8_t *buf;
     int total_bits;
+    int avail_bits;
     int bitpos;
 } DecBitReader;
 
 static inline uint32_t br_read(DecBitReader *br, int n) {
     uint32_t v = 0;
+    /* Huawei packs the input into 64-bit words with BytesToWords(), which
+     * copies ceil(in_bytes / 8) full 8-byte words from the caller buffer.
+     * The resulting bit buffer therefore exposes the input padding bytes up
+     * to the next 8-byte boundary for every sub-reader; mirror that. */
     for (int i = 0; i < n; i++) {
         int p = br->bitpos++;
         uint32_t bit = 0;
-        if (p < br->total_bits && p >= 0)
+        if (p < br->avail_bits && p >= 0)
             bit = (br->buf[p >> 3] >> (7 - (p & 7))) & 1u;
         v = (v << 1) | bit;
     }
     return v;
 }
 
+static inline int32_t q_shift_or(int msb, int shift, uint32_t extra) {
+    /* Huawei computes (uint64_t)(uint16_t)msb << shift (AArch64 lsl x)
+     * and then truncates to 32 bits when storing q.  With shift >= 32
+     * the shifted term vanishes in the low 32 bits; a C int << shift is
+     * undefined and clang emits a 32-bit lsl whose shift is taken mod 32,
+     * which corrupted q on low-bitrate bands with qs > 34. */
+    uint64_t hi = (uint64_t)(uint32_t)msb << (shift & 63);
+    return (int32_t)(uint32_t)(hi | extra);
+}
 static int huff_decode(DecBitReader *br, const int16_t *tab, int nsym) {
     int maxlen = 0;
     for (int s = 0; s < nsym; s++) {
@@ -230,7 +257,7 @@ static void unpack_common_payload(DecBitReader *br, int bit_limit, int channels,
                 for (int k = s; k < e; k++) {
                     if (br->bitpos >= bit_limit) break;
                     int msb = huff_decode(br, t1, 8);
-                    int val = (shift > 0) ? ((msb << shift) | (int)br_read(br, shift)) : msb;
+                    int val = (shift > 0) ? q_shift_or(msb, shift, br_read(br, shift)) : msb;
                     qc[k] = val;
                     if (val > 0) sc[k] = br_read(br, 1) ? 1 : -1;
                 }
@@ -293,7 +320,7 @@ static void unpack_common_payload(DecBitReader *br, int bit_limit, int channels,
                 int shift = qs[ch][b] - 3;
                 for (int k = s; k < e; k++) {
                     int msb = huff_decode(br, t1, 8);
-                    qc[k] = (shift > 0) ? (msb << shift) : msb;
+                    qc[k] = (shift > 0) ? (int32_t)((uint32_t)msb << (shift & 31)) : msb;
                 }
             }
             for (int b = 0; b < bands; b++) {
@@ -301,7 +328,7 @@ static void unpack_common_payload(DecBitReader *br, int bit_limit, int channels,
                 int s = ed[b], e = ed[b + 1]; if (e > N) e = N;
                 int shift = qs[ch][b] - 3;
                 if (shift > 0)
-                    for (int k = s; k < e; k++) qc[k] |= (int32_t)br_read(br, shift);
+                    for (int k = s; k < e; k++) qc[k] |= (int32_t)(uint32_t)br_read(br, shift);
             }
             {
                 int cnt = 0, pk[2] = {0, 0};
@@ -589,7 +616,7 @@ static int decode_subframe_spectra(L2hcDecoderState *st,
                                    int start_bit, int bit_limit,
                                    int rate, int N, int channels,
                                    int out_ch_base) {
-    DecBitReader br = { in, bit_limit, start_bit };
+    DecBitReader br = { in, bit_limit, ((in_bytes * 8 + 63) & ~63), start_bit };
     int low_br = (int)br_read(&br, 1);
     int ms_flag = 0;
     if (channels == 2) ms_flag = (int)br_read(&br, 1);
@@ -693,7 +720,7 @@ static int decode_subframe_spectra(L2hcDecoderState *st,
 
 static int decode_frame(L2hcDecoderState *st, const uint8_t *in, int in_bytes,
                         uint8_t *out) {
-    DecBitReader hbr = { in, in_bytes * 8, 0 };
+    DecBitReader hbr = { in, in_bytes * 8, ((in_bytes * 8 + 63) & ~63), 0 };
     uint32_t h = br_read(&hbr, 7);
     int sr_idx = (int)((h >> 3) & 3);
     int ch_idx = (int)((h >> 2) & 1);
@@ -704,7 +731,47 @@ static int decode_frame(L2hcDecoderState *st, const uint8_t *in, int in_bytes,
     int channels = ch_idx ? 2 : 1;
     int N = ntab[fl_idx];
     int fmt_ok = (N == 480 && rate <= 48000) || (N == 960 && rate >= 88200);
-    if (!fmt_ok) return -34;
+
+    /* GetParamByHeader -> SetParam updates the decoder context and raises
+     * change flags before L2hcInitDecoder validates the new format. */
+    uint16_t fl = st->reinit_flags;
+    if (rate != st->sample_rate) {
+        st->sample_rate = rate;
+        st->cur_rate = rate;
+        fl |= 0x2;
+    }
+    if (channels != st->channels) {
+        st->channels = (int16_t)channels;
+        st->cur_channels = (int16_t)channels;
+        fl |= 0x8;
+    }
+    if (N != st->frame_samples) {
+        st->frame_samples = (int16_t)N;
+        st->cur_n = (int16_t)N;
+        fl |= 0x20;
+    }
+    st->reinit_flags = fl;
+    if ((fl & 0x2eu) != 0) {
+        /* L2hcInitDecoder clears the 3840-float state PCM delay line when
+         * any format-affecting parameter changed, before validation. */
+        memset(st->pcm, 0, sizeof(st->pcm));
+        if (!fmt_ok) return -34;
+        st->reinit_flags = 0;
+    } else {
+        st->reinit_flags = 0;
+    }
+
+    int algo = (int)((h >> 5) & 3u);
+    if (algo != 1) {
+        int rc = l2hc_dec_legacy_frame(&st->legacy_ctx, &g_l2hc_dec_pcm[0][0],
+                                       rate, channels, N, st->bits, out, in,
+                                       in_bytes, algo, st->mode);
+        if (rc != 0) return rc;
+        st->cur_rate = rate;
+        st->cur_channels = (int16_t)channels;
+        st->cur_n = (int16_t)N;
+        return 0;
+    }
 
     int total_bits = in_bytes * 8;
     int highcost = 0;
@@ -732,6 +799,10 @@ static int decode_frame(L2hcDecoderState *st, const uint8_t *in, int in_bytes,
     else if (N == 240) win = MDCT_HRA_WINDOW_480_5MS;
     else win = MDCT_HRA_WINDOW_960_5MS;
 
+    int carry_len = 4 * N;
+    memcpy(&st->pcm[0][0], &g_l2hc_dec_pcm[0][0],
+           (size_t)carry_len * sizeof(float));
+
     float sq2n = (float)sqrt((double)(2 * N));
     for (int ch = 0; ch < channels; ch++) {
         hw_imdct_exact(st->imdct[ch], st->spec[ch], N, tw);
@@ -742,12 +813,16 @@ static int decode_frame(L2hcDecoderState *st, const uint8_t *in, int in_bytes,
             st->pcm[ch][i] = st->imdct[ch][i] * win[2 * N - 1 - i];
     }
 
+    memcpy(&g_l2hc_dec_pcm[0][0], &st->pcm[0][0],
+           (size_t)carry_len * sizeof(float));
+
     int out_off;
     if (N == 960) out_off = 360;
     else if (N == 480) out_off = (rate > 88199) ? 120 : 180;
     else if (N == 240) out_off = (rate > 88199) ? 0 : 60;
     else out_off = 0;
     int bps = st->bits;
+    if (bps < 0) bps = -bps;
     if (bps != 16 && bps != 24 && bps != 32) bps = 24;
     int bytes_per_sample = bps / 8;
     int stride = channels * bytes_per_sample;
@@ -782,8 +857,11 @@ static int decode_frame(L2hcDecoderState *st, const uint8_t *in, int in_bytes,
             }
         }
     }
-    for (int ch = 0; ch < channels; ch++)
+    for (int ch = 0; ch < channels; ch++) {
         for (int i = 0; i < N; i++) st->pcm[ch][i] = st->pcm[ch][N + i];
+        for (int i = 0; i < N; i++)
+            g_l2hc_dec_pcm[ch][i] = g_l2hc_dec_pcm[ch][N + i];
+    }
 
     st->cur_rate = rate;
     st->cur_channels = (int16_t)channels;
@@ -847,7 +925,8 @@ int AudioL2hcDecSetParam(void *state, const L2hcDecParam *param) {
     if (!param) return -9;
     if (((uintptr_t)param & 7u) != 0) return -10;
     int bits = (int)param->bits;
-    if (bits != 16 && bits != 24 && bits != 32) return -13;
+    if (bits != 16 && bits != 24 && bits != 32 && bits != -32) return -13;
+    if (bits != (int)st->bits) st->reinit_flags |= 0x4;
     st->bits = (int16_t)bits;
     st->cur_bits = (int16_t)bits;
     unsigned mode = (unsigned)(uint16_t)param->mode;

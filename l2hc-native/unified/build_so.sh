@@ -45,10 +45,14 @@ fi
 # Keep the same macro set as the host build, excluding obsolete/removed flags.
 DEFS="$(grep -oE '\-D[A-Za-z0-9_]+(=[^ \\]+)?' "$HERE/build.sh" | sort -u | tr '\n' ' ')"
 
-"$CLANG" --target=aarch64-linux-android24 -shared -O2 -ffp-contract=off -fPIC \
+"$CLANG" --target=aarch64-linux-android24 -shared -O2 -ffp-contract=off -fno-strict-aliasing -fPIC \
   -fstack-protector-strong -D_FORTIFY_SOURCE=2 -fvisibility=default \
+  -Wno-int-conversion -Wno-incompatible-pointer-types -Wno-implicit-function-declaration \
+  -Wno-return-type -Wno-pointer-sign -Wno-void-ptr-dereference -Wno-dangling-else \
   -Wl,--pack-dyn-relocs=android -Wl,--no-undefined -Wl,-z,relro -Wl,-z,now \
   -Wl,-z,noexecstack -Wl,--version-script="$HERE/exports.map" -Wl,-s \
   $DEFS -I "$HERE/src" \
-  "$HERE/src/l2hc_native.c" "$HERE/src/l2hc_decoder.c" "$HERE/getparam_shim.c" -o "$OUT" -lm
+  "$HERE/src/l2hc_native.c" "$HERE/src/l2hc_decoder.c" \
+  "$HERE/src/l2hc_decoder_bridge.c" "$HERE/src/l2hc_decoder_legacy.c" \
+  "$HERE/src/l2hc_decoder_rodata.c" "$HERE/getparam_shim.c" -o "$OUT" -lm
 echo "built $OUT"

@@ -14,9 +14,9 @@
 
 解码器部分已补齐 `AudioL2hcDecGetSize` / `AudioL2hcDecInit` / `AudioL2hcDecSetParam` /
 `AudioL2hcDecApply` / `AudioL2hcDecGetParam` / `AudioL2hcDecGetVersion` 六个 ABI；默认参数、错误码、对齐校验、帧头
-校验、帧后 `GetParam`、`out_bytes` 与 96 字节版本块行为按原厂 ABI 实现。44.1 / 48 / 88.2 / 96 kHz、
-单/双声道、16/24/32-bit 输出及 96 kHz 高成本双单声道子流的 12 组原厂向量在 host 上逐字节
-一致（`diffBytes=0`），arm64 真机抽测 48k / 96k 各 30 帧也逐字节一致。
+校验、帧后 `GetParam`、`out_bytes` 与 96 字节版本块行为按原厂 ABI 实现。解码覆盖四种算法（algo 0/1/2/3）、
+44.1 / 48 / 88.2 / 96 kHz、单/双声道、16/24/32-bit 输出及 96 kHz 高成本双单声道子流；在原厂对拍套件的
+全量 API 向量与 128 组帧头/格式/算法连续切换序列上逐字节输出一致（`diffBytes=0`）。
 
 支持范围：
 
@@ -44,7 +44,7 @@ NDK_CLANG=/path/to/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/clang bash buil
 
 `build_so.sh` 与 `build.sh` 使用同一组 `-D` 宏，并额外启用：
 
-- `-ffp-contract=off -O2 -fPIC`
+- `-ffp-contract=off -fno-strict-aliasing -O2 -fPIC`
 - `-fstack-protector-strong -D_FORTIFY_SOURCE=2`
 - `-Wl,--pack-dyn-relocs=android -Wl,--no-undefined -Wl,-z,relro -Wl,-z,now -Wl,-z,noexecstack`
 - `exports.map`：导出 `AudioL2hcEnc*` 与 `AudioL2hcDec*` 共十一个 ABI 符号
@@ -76,5 +76,9 @@ bash verify_host_matrix.sh ./gen_frame_unified_before ./gen_frame_unified /path/
 - `l2hc-native/src/`：保留的历史主线源码，独立构建的红线不受本目录影响；
 - `l2hc-native/rate144/`：保留的历史 144k 源码快照；
 - `l2hc-native/unified/`：正式交付源码树（本目录）。
+
+- `l2hc-native/unified/src/`：正式交付源码树（本目录）；解码器由 `l2hc_decoder.c`（算法 1 及 ABI）、
+  `l2hc_decoder_bridge.c`（帧桥接）、`l2hc_decoder_legacy.c`（算法 0/2/3）和 `l2hc_decoder_rodata.c`
+  （编解码数值常量表）组成。
 
 本项目为独立洁净室实现，MIT 许可，不含华为专有代码；开发署名：**极昼D**。

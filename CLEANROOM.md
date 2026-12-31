@@ -13,10 +13,14 @@ ship or link against Huawei's proprietary `libl2hcV2.so` or other vendor binarie
   encoder on the maintainers' test machine. Reference binaries, captured goldens,
   music test material, device identifiers, and analysis notes are not part of this
   repository. Secrets, local host paths, and device identifiers are kept out of tracked files.
-- The decoder in `l2hc-native/unified/src/l2hc_decoder.c` is an independent C
-  implementation of the six public `AudioL2hcDec*` ABI entry points, based on
-  observed input/output behaviour, ABI/error-code probing, and disassembly analysis
-  of the reference binary. It contains no vendor code.
+- The decoder in `l2hc-native/unified/src/l2hc_decoder.c`,
+  `l2hc_decoder_bridge.c`, `l2hc_decoder_legacy.c`, and `l2hc_decoder_rodata.c`
+  is an independent C implementation of the six public `AudioL2hcDec*` ABI entry
+  points, based on observed input/output behaviour, ABI/error-code probing, and
+  disassembly analysis of the reference binary. It contains no vendor executable
+  code, symbols, or reference binaries; `l2hc_decoder_rodata.c` holds only numeric
+  codec tables and constants (MDCT windows, QMF/Huffman/residual tables, fixed-point
+  thresholds).
 - The unified production source tree (`l2hc-native/unified/src/`) contains only
   algorithmic code and standard codec tables. Per-frame reference/oracle tables,
   truth-injection paths, and debug file I/O have been removed; closed experimental
