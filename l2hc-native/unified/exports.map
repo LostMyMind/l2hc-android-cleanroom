@@ -10,6 +10,7 @@ L2HC_NATIVE_1 {
     AudioL2hcDecSetParam;
     AudioL2hcDecApply;
     AudioL2hcDecGetParam;
+    AudioL2hcDecGetVersion;
   local:
     *;
 };

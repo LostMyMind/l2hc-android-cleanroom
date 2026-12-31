@@ -13,8 +13,8 @@
 逆向期 oracle 表、注入块、逐帧调试文件和未启用的实验分支已移除。
 
 解码器部分已补齐 `AudioL2hcDecGetSize` / `AudioL2hcDecInit` / `AudioL2hcDecSetParam` /
-`AudioL2hcDecApply` / `AudioL2hcDecGetParam` 五个 ABI；默认参数、错误码、对齐校验、帧头
-校验、帧后 `GetParam` 与 `out_bytes` 行为按原厂 ABI 实现。44.1 / 48 / 88.2 / 96 kHz、
+`AudioL2hcDecApply` / `AudioL2hcDecGetParam` / `AudioL2hcDecGetVersion` 六个 ABI；默认参数、错误码、对齐校验、帧头
+校验、帧后 `GetParam`、`out_bytes` 与 96 字节版本块行为按原厂 ABI 实现。44.1 / 48 / 88.2 / 96 kHz、
 单/双声道、16/24/32-bit 输出及 96 kHz 高成本双单声道子流的 12 组原厂向量在 host 上逐字节
 一致（`diffBytes=0`），arm64 真机抽测 48k / 96k 各 30 帧也逐字节一致。
 
@@ -47,8 +47,8 @@ NDK_CLANG=/path/to/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/clang bash buil
 - `-ffp-contract=off -O2 -fPIC`
 - `-fstack-protector-strong -D_FORTIFY_SOURCE=2`
 - `-Wl,--pack-dyn-relocs=android -Wl,--no-undefined -Wl,-z,relro -Wl,-z,now -Wl,-z,noexecstack`
-- `exports.map`：导出 `AudioL2hcEnc*` 与 `AudioL2hcDec*` 共十个 ABI 符号
-  （GetSize / Init / SetParam / Apply / GetParam），隐藏内部实现和全局变量；
+- `exports.map`：导出 `AudioL2hcEnc*` 与 `AudioL2hcDec*` 共十一个 ABI 符号
+  （GetSize / Init / SetParam / Apply / GetParam / GetVersion），隐藏内部实现和全局变量；
   同时以 `-Wl,-s` 去除调试符号。
 
 生产构建包含 `-DCLEANROOM_PROD=1`，所有调试文件写入与追踪代码在编译期禁用；

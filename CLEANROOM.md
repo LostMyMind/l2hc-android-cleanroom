@@ -14,7 +14,7 @@ ship or link against Huawei's proprietary `libl2hcV2.so` or other vendor binarie
   music test material, device identifiers, and analysis notes are not part of this
   repository. Secrets, local host paths, and device identifiers are kept out of tracked files.
 - The decoder in `l2hc-native/unified/src/l2hc_decoder.c` is an independent C
-  implementation of the five public `AudioL2hcDec*` ABI entry points, based on
+  implementation of the six public `AudioL2hcDec*` ABI entry points, based on
   observed input/output behaviour, ABI/error-code probing, and disassembly analysis
   of the reference binary. It contains no vendor code.
 - The unified production source tree (`l2hc-native/unified/src/`) contains only
@@ -22,7 +22,7 @@ ship or link against Huawei's proprietary `libl2hcV2.so` or other vendor binarie
   truth-injection paths, and debug file I/O have been removed; closed experimental
   branches are disabled at build time and production builds define `CLEANROOM_PROD=1`.
 - `l2hc-native/unified/build_so.sh` builds the Android arm64 SO from the same
-  source and macro set as the host build, exports the five `AudioL2hcEnc*` and five
+  source and macro set as the host build, exports the five `AudioL2hcEnc*` and six
   `AudioL2hcDec*` ABI symbols through `exports.map`, and enables hardening flags.
 
 ## Verification boundary
