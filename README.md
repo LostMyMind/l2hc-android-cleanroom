@@ -40,10 +40,11 @@
 - ✅ **离线收尾完成**：正式源码树 `l2hc-native/unified/` 已移除逐帧 oracle/注入块与调试文件 I/O，
   `build_so.sh` 可从源码可复现构建 arm64 生产 SO（仅导出 5 个 ABI 符号、启用加固与符号裁剪），
   并补充 `CLEANROOM.md`、更新 unified 文档及 host 矩阵回归脚本；洁净室许可说明见 `CLEANROOM.md`。
-- ⏳ **发布前剩余工作**：用重建后的生产 SO 完成真机长播、切歌、暂停恢复和蓝牙重连全矩阵回归。
+- ✅ **真机可用性验证**：重建后的生产 SO 可通过 CodecInjector 外置加载，在小米 HyperOS 4 + FreeClip 2 上完成 L2HC 连接与播放验证。
+- ✅ **v1.0.0 首个可用发布（encoder-only）**：本次发布仅包含 5 个 `AudioL2hcEnc*` 编码 ABI，手机侧 A2DP 编码链路可独立替代原厂编码器；不包含 L2HC 解码器，真机长播/切歌/重连等完整回归仍在持续补充。
 
 结论：**L2HC 编码器核心在已测配置范围内已达到与华为原厂编码器行为等价的“全原生收敛”**；
-离线收尾已完成，正式对外发布前还需完成真机全矩阵回归。
+v1.0.0 已具备手机侧编码链路替代能力，后续继续完善真机多场景回归与解码器能力。
 
 ### 如何在安卓上体验
 
@@ -109,12 +110,16 @@ equality on real music and continuous playback operations, without per-frame gro
   per-frame oracle/injection blocks or debug file I/O; `build_so.sh` reproducibly builds the
   arm64 production SO with only the five ABI exports, hardening flags, and stripped symbols;
   `CLEANROOM.md`, unified docs, and the host matrix regression script were added.
-- ⏳ **Remaining before release**: run the real-device full-matrix regression (long playback,
-  track switching, pause/resume, Bluetooth reconnection) with the rebuilt production SO.
+- ✅ **Real-device usability verified**: the rebuilt production SO loads externally via CodecInjector
+  and completes L2HC connection and playback on Xiaomi HyperOS 4 + FreeClip 2.
+- ✅ **v1.0.0 first usable release (encoder-only)**: this release exports only the five
+  `AudioL2hcEnc*` encoder ABI symbols and can replace the vendor encoder on the phone's A2DP
+  transmit path; it does not include a L2HC decoder, and full device regression coverage
+  (long playback, track switching, reconnection) will continue to be expanded.
 
 Bottom line: **the L2HC encoder core has reached full native convergence, behaviorally equivalent
-to Huawei's vendor encoder within the tested configuration range**; offline release prep is
-complete, and real-device regression remains before a formal release.
+to Huawei's vendor encoder within the tested configuration range**; v1.0.0 is usable for the
+phone-side transmit path, with broader device regression and decoder support planned next.
 
 ### Trying it on Android
 
