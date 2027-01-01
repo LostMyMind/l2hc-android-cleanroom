@@ -50,6 +50,10 @@ typedef struct {
 extern int l2hc_dec_legacy_frame(void **ctx_slot, float *global_pcm, int rate,
                                  int ch, int N, int bits, uint8_t *out,
                                  const uint8_t *in, int in_bytes, int algo, int mode);
+extern float *l2hc_dec_shared_pcm_get(void **ctx_slot);
+extern uint8_t *l2hc_dec_shared_temp_get(void **ctx_slot);
+extern void l2hc_dec_shared_sync_format(void **ctx_slot, int rate, int ch,
+                                        int N, int bits, int force);
 
 typedef struct {
     const uint8_t *buf;
@@ -58,19 +62,41 @@ typedef struct {
     int bitpos;
 } DecBitReader;
 
-static inline uint32_t br_read(DecBitReader *br, int n) {
+static inline uint32_t br_read_at(const DecBitReader *br, int start, int n) {
+    if (n <= 0) return 0;
+    /* Fast path: collect whole runs from each touched byte instead of
+     * testing/masking every bit. Bytes are only read inside the same
+     * ceil(in_bytes / 8) padded region as Huawei's BytesToWords(). */
+    if (n <= 32 && start >= 0 && start + n <= br->avail_bits) {
+        uint32_t v = 0;
+        int pos = start, left = n;
+        while (left > 0) {
+            int byte_idx = pos >> 3;
+            int bit_off = pos & 7;
+            int take = 8 - bit_off;
+            if (take > left) take = left;
+            uint32_t chunk = ((uint32_t)br->buf[byte_idx] >>
+                              (8 - bit_off - take)) & ((1u << take) - 1u);
+            v = (v << take) | chunk;
+            pos += take;
+            left -= take;
+        }
+        return v;
+    }
     uint32_t v = 0;
-    /* Huawei packs the input into 64-bit words with BytesToWords(), which
-     * copies ceil(in_bytes / 8) full 8-byte words from the caller buffer.
-     * The resulting bit buffer therefore exposes the input padding bytes up
-     * to the next 8-byte boundary for every sub-reader; mirror that. */
     for (int i = 0; i < n; i++) {
-        int p = br->bitpos++;
+        int p = start + i;
         uint32_t bit = 0;
         if (p < br->avail_bits && p >= 0)
             bit = (br->buf[p >> 3] >> (7 - (p & 7))) & 1u;
         v = (v << 1) | bit;
     }
+    return v;
+}
+
+static inline uint32_t br_read(DecBitReader *br, int n) {
+    uint32_t v = br_read_at(br, br->bitpos, n);
+    br->bitpos += n;
     return v;
 }
 
@@ -88,6 +114,24 @@ static int huff_decode(DecBitReader *br, const int16_t *tab, int nsym) {
     for (int s = 0; s < nsym; s++) {
         int len = tab[s * 3 + 2];
         if (len > maxlen) maxlen = len;
+    }
+    if (maxlen <= 32) {
+        /* Peek all possible prefix bits once, then advance only by the
+         * matched code length (or maxlen on a miss), matching the original
+         * one-bit-at-a-time state progression exactly. */
+        uint32_t bits = br_read_at(br, br->bitpos, maxlen);
+        for (int len = 1; len <= maxlen; len++) {
+            uint32_t acc = bits >> (maxlen - len);
+            for (int s = 0; s < nsym; s++) {
+                if (tab[s * 3 + 2] == len &&
+                    ((uint32_t)tab[s * 3 + 1] == acc)) {
+                    br->bitpos += len;
+                    return s;
+                }
+            }
+        }
+        br->bitpos += maxlen;
+        return 0;
     }
     uint32_t acc = 0;
     for (int len = 1; len <= maxlen; len++) {
@@ -751,15 +795,26 @@ static int decode_frame(L2hcDecoderState *st, const uint8_t *in, int in_bytes,
         fl |= 0x20;
     }
     st->reinit_flags = fl;
-    if ((fl & 0x2eu) != 0) {
+    int reinit_flag = (fl & 0x2eu) != 0;
+    float (*pcm)[2 * L2HC_DEC_MAX_N] =
+        (float (*)[2 * L2HC_DEC_MAX_N])l2hc_dec_shared_pcm_get(&st->legacy_ctx);
+    if (!pcm) return -1;
+    if (reinit_flag) {
         /* L2hcInitDecoder clears the 3840-float state PCM delay line when
          * any format-affecting parameter changed, before validation. */
-        memset(st->pcm, 0, sizeof(st->pcm));
+        memset(pcm, 0, 0xf00u * sizeof(float));
         if (!fmt_ok) return -34;
         st->reinit_flags = 0;
     } else {
         st->reinit_flags = 0;
     }
+    /* Shared header / legacy-only state must follow format changes even on
+     * algorithm-1 frames, because factory L2hcDecoder invokes
+     * L2hcInitDecoder for every algorithm. InitOnlyDecoder runs whenever
+     * InitDecCodecInfo accepted a frame with change flags, even if the
+     * numeric format matches the previously accepted one. */
+    l2hc_dec_shared_sync_format(&st->legacy_ctx, rate, channels, N, st->bits,
+                                 reinit_flag);
 
     int algo = (int)((h >> 5) & 3u);
     if (algo != 1) {
@@ -800,20 +855,53 @@ static int decode_frame(L2hcDecoderState *st, const uint8_t *in, int in_bytes,
     else win = MDCT_HRA_WINDOW_960_5MS;
 
     int carry_len = 4 * N;
-    memcpy(&st->pcm[0][0], &g_l2hc_dec_pcm[0][0],
+    memcpy(&pcm[0][0], &g_l2hc_dec_pcm[0][0],
            (size_t)carry_len * sizeof(float));
 
     float sq2n = (float)sqrt((double)(2 * N));
-    for (int ch = 0; ch < channels; ch++) {
-        hw_imdct_exact(st->imdct[ch], st->spec[ch], N, tw);
-        for (int i = 0; i < 2 * N; i++) st->imdct[ch][i] *= sq2n;
-        for (int i = 0; i < N; i++)
-            st->pcm[ch][i] = st->pcm[ch][i] + st->imdct[ch][i] * win[2 * N - 1 - i];
-        for (int i = N; i < 2 * N; i++)
-            st->pcm[ch][i] = st->imdct[ch][i] * win[2 * N - 1 - i];
+    uint8_t *sh_temp = l2hc_dec_shared_temp_get(&st->legacy_ctx);
+#define L2HC_DEC_WINDOW_CH(c) do { \
+        hw_imdct_exact(st->imdct[c], st->spec[c], N, tw); \
+        for (int i = 0; i < 2 * N; i++) st->imdct[c][i] *= sq2n; \
+        if (sh_temp) memcpy(sh_temp, st->imdct[c], (size_t)(2 * N) * sizeof(float)); \
+        for (int i = 0; i < N; i++) \
+            pcm[c][i] = pcm[c][i] + st->imdct[c][i] * win[2 * N - 1 - i]; \
+        for (int i = N; i < 2 * N; i++) \
+            pcm[c][i] = st->imdct[c][i] * win[2 * N - 1 - i]; \
+    } while (0)
+    if (channels == 2) {
+        /* Huawei DecodeMDCT channels output according to decoder mode:
+         * mode 0 computes only channel 0 then copies it to channel 1;
+         * mode 1 computes only channel 1 then copies it to channel 0;
+         * mode 2 processes both channels normally. */
+        if (st->mode == 0) {
+            if (highcost) {
+                /* Factory high-cost path seeds the first mono subframe
+                 * from the persistent channel-1 delay line. */
+                memcpy(pcm[0], &g_l2hc_dec_pcm[1][0],
+                       (size_t)(2 * N) * sizeof(float));
+            }
+            L2HC_DEC_WINDOW_CH(0);
+            memcpy(pcm[1], pcm[0], (size_t)(2 * N) * sizeof(float));
+        } else if (st->mode == 1) {
+            L2HC_DEC_WINDOW_CH(1);
+            memcpy(pcm[0], pcm[1], (size_t)(2 * N) * sizeof(float));
+        } else if (highcost) {
+            /* Factory high-cost mode 2 decodes the second half first into
+             * channel 1, then the first half into channel 0; the shared
+             * scratch/temp therefore ends with channel 0's IMDCT. */
+            L2HC_DEC_WINDOW_CH(1);
+            L2HC_DEC_WINDOW_CH(0);
+        } else {
+            L2HC_DEC_WINDOW_CH(0);
+            L2HC_DEC_WINDOW_CH(1);
+        }
+    } else {
+        L2HC_DEC_WINDOW_CH(0);
     }
+#undef L2HC_DEC_WINDOW_CH
 
-    memcpy(&g_l2hc_dec_pcm[0][0], &st->pcm[0][0],
+    memcpy(&g_l2hc_dec_pcm[0][0], &pcm[0][0],
            (size_t)carry_len * sizeof(float));
 
     int out_off;
@@ -821,34 +909,84 @@ static int decode_frame(L2hcDecoderState *st, const uint8_t *in, int in_bytes,
     else if (N == 480) out_off = (rate > 88199) ? 120 : 180;
     else if (N == 240) out_off = (rate > 88199) ? 0 : 60;
     else out_off = 0;
-    int bps = st->bits;
+    int raw_bits = st->bits;
+    int bps = raw_bits;
     if (bps < 0) bps = -bps;
     if (bps != 16 && bps != 24 && bps != 32) bps = 24;
     int bytes_per_sample = bps / 8;
     int stride = channels * bytes_per_sample;
-    for (int n = 0; n < N; n++) {
+    int32_t *tmp32 = (int32_t *)l2hc_dec_shared_temp_get(&st->legacy_ctx);
+    if (raw_bits == -32) {
+        for (int n = 0; n < N; n++) {
+            for (int ch = 0; ch < channels; ch++) {
+                float fs = pcm[ch][out_off + n];
+                uint8_t *p = out + n * stride + ch * 4;
+                if (fs != fs) {
+                    uint32_t u = signbit(fs) ? 0xffc00000u : 0x7fc00000u;
+                    memcpy(p, &u, 4);
+                } else {
+                    float v = fs / 8388607.0f;
+                    if (v > 1.0f) v = 1.0f;
+                    if (v < -1.0f) v = -1.0f;
+                    memcpy(p, &v, 4);
+                }
+            }
+        }
         for (int ch = 0; ch < channels; ch++) {
-            float fs = st->pcm[ch][out_off + n];
-            double d = (double)fs;
-            double scale = 1.0, maxv, minv;
-            if (bps == 16) { scale = 1.0 / 256.0; maxv = 32767.0; minv = -32767.0; }
-            else if (bps == 24) { maxv = 8388607.0; minv = -8388607.0; }
-            else { scale = 256.0; maxv = 2147483647.0; minv = -2147483647.0; }
-            d *= scale;
-            if (d > 0.0) { d += 0.5; if (d > maxv) d = maxv; }
-            else { d -= 0.5; if (d < minv) d = minv; }
-            int64_t iv = (int64_t)d;
-            uint8_t *p = out + n * stride + ch * bytes_per_sample;
-            if (bps == 16) {
+            for (int i = 0; i < N; i++) pcm[ch][i] = pcm[ch][N + i];
+            for (int i = 0; i < N; i++)
+                g_l2hc_dec_pcm[ch][i] = g_l2hc_dec_pcm[ch][N + i];
+        }
+        st->cur_rate = rate;
+        st->cur_channels = (int16_t)channels;
+        st->cur_n = (int16_t)N;
+        return 0;
+    }
+    if (bps == 16) {
+        const double scale = 1.0 / 256.0, maxv = 32767.0;
+        for (int n = 0; n < N; n++) {
+            for (int ch = 0; ch < channels; ch++) {
+                float fs = pcm[ch][out_off + n];
+                double d = (double)fs * scale;
+                int64_t iv;
+                if (fs != fs) iv = -(int64_t)maxv;
+                else if (fs > 0.0f) { d += 0.5; if (!(d < maxv)) d = maxv; iv = (int64_t)d; }
+                else { d -= 0.5; if (!(d > -maxv)) d = -maxv; iv = (int64_t)d; }
+                uint8_t *p = out + n * stride + ch * 2;
                 int16_t s16 = (int16_t)iv;
                 p[0] = (uint8_t)(s16 & 0xff);
                 p[1] = (uint8_t)((s16 >> 8) & 0xff);
-            } else if (bps == 24) {
+            }
+        }
+    } else if (bps == 24) {
+        const double scale = 1.0, maxv = 8388607.0;
+        for (int n = 0; n < N; n++) {
+            for (int ch = 0; ch < channels; ch++) {
+                float fs = pcm[ch][out_off + n];
+                double d = (double)fs * scale;
+                int64_t iv;
+                if (fs != fs) iv = -(int64_t)maxv;
+                else if (fs > 0.0f) { d += 0.5; if (!(d < maxv)) d = maxv; iv = (int64_t)d; }
+                else { d -= 0.5; if (!(d > -maxv)) d = -maxv; iv = (int64_t)d; }
+                if (tmp32) tmp32[n * channels + ch] = (int32_t)iv;
+                uint8_t *p = out + n * stride + ch * 3;
                 uint32_t u = (uint32_t)(int32_t)iv;
                 p[0] = (uint8_t)(u & 0xff);
                 p[1] = (uint8_t)((u >> 8) & 0xff);
                 p[2] = (uint8_t)((u >> 16) & 0xff);
-            } else {
+            }
+        }
+    } else {
+        const double scale = 256.0, maxv = 2147483647.0;
+        for (int n = 0; n < N; n++) {
+            for (int ch = 0; ch < channels; ch++) {
+                float fs = pcm[ch][out_off + n];
+                double d = (double)fs * scale;
+                int64_t iv;
+                if (fs != fs) iv = -(int64_t)maxv;
+                else if (fs > 0.0f) { d += 0.5; if (!(d < maxv)) d = maxv; iv = (int64_t)d; }
+                else { d -= 0.5; if (!(d > -maxv)) d = -maxv; iv = (int64_t)d; }
+                uint8_t *p = out + n * stride + ch * 4;
                 int32_t s32 = (int32_t)iv;
                 p[0] = (uint8_t)(s32 & 0xff);
                 p[1] = (uint8_t)((s32 >> 8) & 0xff);
@@ -858,7 +996,7 @@ static int decode_frame(L2hcDecoderState *st, const uint8_t *in, int in_bytes,
         }
     }
     for (int ch = 0; ch < channels; ch++) {
-        for (int i = 0; i < N; i++) st->pcm[ch][i] = st->pcm[ch][N + i];
+        for (int i = 0; i < N; i++) pcm[ch][i] = pcm[ch][N + i];
         for (int i = 0; i < N; i++)
             g_l2hc_dec_pcm[ch][i] = g_l2hc_dec_pcm[ch][N + i];
     }
@@ -980,15 +1118,7 @@ int AudioL2hcDecGetParam(void *state, L2hcDecParam *out) {
 int AudioL2hcDecGetVersion(void *out) {
     if (!out) return -36;
     if (((uintptr_t)out & 3u) != 0) return -37;
-    static const unsigned char version[96] = {
-        0x4c,0x32,0x48,0x43,0x32,0x2e,0x30,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,
-        0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,
-        0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,
-        0x67,0x63,0x63,0x20,0x39,0x2e,0x33,0x2e,0x30,0x00,0x00,0x00,0x00,0x00,0x00,0x00,
-        0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,
-        0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00
-    };
-    memcpy(out, version, sizeof(version));
+    memcpy(out, l2hc_version_block, sizeof(l2hc_version_block));
     return 0;
 }
 #if defined(L2HC_DECODER_HOST_TEST) && !defined(L2HC_DECODER_NO_MAIN)

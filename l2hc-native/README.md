@@ -64,7 +64,7 @@ selects its coding path at runtime from `AudioL2hcEncSetParam`:
 - 96 kHz / N=960, 144 kbps — native bit-exact (`cfc979d5`)
 
 `unified/build.sh` builds the host regression binary; `unified/build_so.sh` builds an
-arm64 Android SO with the full 5-symbol ABI. `unified/verify.sh` runs 13/13 bit-exact
+arm64 Android SO with the full 12-symbol ABI (six `AudioL2hcEnc*` + six `AudioL2hcDec*`). `unified/verify.sh` runs 13/13 bit-exact
 checks. See `unified/README.md` for details. The release-SO red line (`cfcaa2`) is
 still built separately from the untouched `src/` via `tools/cleanroom-encoder/build.sh`.
 

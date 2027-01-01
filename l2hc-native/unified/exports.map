@@ -5,6 +5,7 @@ L2HC_NATIVE_1 {
     AudioL2hcEncSetParam;
     AudioL2hcEncApply;
     AudioL2hcEncGetParam;
+    AudioL2hcEncGetVersion;
     AudioL2hcDecGetSize;
     AudioL2hcDecInit;
     AudioL2hcDecSetParam;

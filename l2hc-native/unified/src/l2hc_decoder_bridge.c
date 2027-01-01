@@ -75,24 +75,90 @@ static void run_tf(long m, unsigned char *hdr, unsigned char *only,
     }
 }
 
-int l2hc_dec_legacy_frame(void **ctx_slot, float *global_pcm, int rate, int ch,
-                          int N, int bits, uint8_t *out, const uint8_t *in,
-                          int in_bytes, int algo, int mode)
+static LegacyCtx *legacy_ensure(void **ctx_slot)
 {
     LegacyCtx *c = (LegacyCtx *)*ctx_slot;
     if (!c) {
         c = (LegacyCtx *)calloc(1, sizeof(LegacyCtx));
-        if (!c) return -1;
+        if (!c) return NULL;
         c->mem = (unsigned char *)calloc(1, 0x10318);
-        if (!c->mem) { free(c); return -1; }
+        if (!c->mem) { free(c); return NULL; }
+        /* Factory AudioL2hcDecInit -> L2hcInitDecoder runs once with the
+           default 2-channel state before any frame param override; mono
+           streams keep the 1e-11 init values in channel 1 arrays. */
+        unsigned char *m0 = c->mem;
+        *(uint16_t *)(m0 + 0x18 + 4) = 2;
+        L2hcInitOnlyDecoder((long)(m0 + 0x18), (long)(m0 + 0x140));
         *ctx_slot = c;
     }
+    return c;
+}
+
+/* Huawei keeps a single state block for all algorithms: the legacy decoder
+ * state (0x140), the MDCT state (0x4770), the PCM delay lines (0xa3a4),
+ * the shared scratch/temp buffer (0xe50c), and the per-frame header (0x18).
+ * The clean-room split keeps the MDCT arrays in L2hcDecoderState, so expose
+ * the factory-layout PCM/temp buffers and header initialization so that
+ * frames switching between algorithm 1 and legacy algorithms share exactly
+ * the same persistent state. */
+float *l2hc_dec_shared_pcm_get(void **ctx_slot)
+{
+    LegacyCtx *c = legacy_ensure(ctx_slot);
+    return c ? (float *)(c->mem + 0xa3a4) : NULL;
+}
+
+uint8_t *l2hc_dec_shared_temp_get(void **ctx_slot)
+{
+    LegacyCtx *c = legacy_ensure(ctx_slot);
+    return c ? (c->mem + 0xe50c) : NULL;
+}
+
+void l2hc_dec_shared_sync_format(void **ctx_slot, int rate, int ch, int N,
+                                 int bits, int force)
+{
+    LegacyCtx *c = legacy_ensure(ctx_slot);
+    if (!c) return;
+    unsigned char *m = c->mem;
+    unsigned char *h = m + 0x18;
+    unsigned char *only = m + 0x140;
+    if (!force && c->inited && c->rate == rate && c->ch == ch &&
+        c->N == N && c->bits == bits)
+        return;
+    /* L2hcInitDecoder: on format change initialize the shared header and
+     * legacy-only state. PCM clearing is done by decode_frame (common to all
+     * algorithms) only when the format-affecting change flags are set. */
+    *(int *)(h + 0) = rate;
+    *(uint16_t *)(h + 4) = (uint16_t)ch;
+    *(uint16_t *)(h + 6) = (uint16_t)bits;
+    *(uint16_t *)(h + 8) = (uint16_t)N;
+    int low = (rate < 88200);
+    *(uint16_t *)(h + 0xa) = (uint16_t)(low ? (N / 0x78) : (N / 0xf0));
+    *(uint16_t *)(h + 0xe) = (uint16_t)(low ? (N * 2) : N);
+    *(uint16_t *)(h + 0x10) = (uint16_t)(low ? N : (N / 2));
+    *(uint16_t *)(h + 0x12) = (uint16_t)(low ? (N / 2) : (N / 4));
+    *(float *)(h + 0xf8) = (float)(((double)N * 1000.0) / (double)rate);
+    *(uint32_t *)(h + 0xfc) = 0;
+    *(uintptr_t *)(h + 0xe0) = (uintptr_t)calc_win(rate, N);
+    *(uint16_t *)(h + 0xe8) = (uint16_t)calc_out_off(rate, N);
+    L2hcInitOnlyDecoder((long)h, (long)only);
+    c->inited = 1;
+    c->rate = rate; c->ch = ch; c->N = N; c->bits = bits;
+}
+
+int l2hc_dec_legacy_frame(void **ctx_slot, float *global_pcm, int rate, int ch,
+                          int N, int bits, uint8_t *out, const uint8_t *in,
+                          int in_bytes, int algo, int mode)
+{
+    LegacyCtx *c = legacy_ensure(ctx_slot);
+    if (!c) return -1;
     unsigned char *m = c->mem;
     unsigned char *h = m + 0x18;          /* factory header / param layout */
     unsigned char *only = m + 0x140;
     unsigned char *pcm = m + 0xa3a4;
     unsigned char *temp = m + 0xe50c;
 
+    /* L2hcDecoder increments the frame counter before header detection. */
+    (*(uint32_t *)(h + 0xfc))++;
     int reinit = (!c->inited || c->rate != rate || c->ch != ch ||
                   c->N != N || c->bits != bits);
     if (reinit) {
@@ -106,8 +172,8 @@ int l2hc_dec_legacy_frame(void **ctx_slot, float *global_pcm, int rate, int ch,
         *(uint16_t *)(h + 0xe) = (uint16_t)(low ? (N * 2) : N);
         *(uint16_t *)(h + 0x10) = (uint16_t)(low ? N : (N / 2));
         *(uint16_t *)(h + 0x12) = (uint16_t)(low ? (N / 2) : (N / 4));
-        *(int *)(h + 0xf8) = (int)(float)(((double)N * 1000.0) / (double)rate);
-        *(int *)(h + 0xfc) = 0;
+        *(float *)(h + 0xf8) = (float)(((double)N * 1000.0) / (double)rate);
+        *(uint32_t *)(h + 0xfc) = 0;
         *(uintptr_t *)(h + 0xe0) = (uintptr_t)calc_win(rate, N);
         *(uint16_t *)(h + 0xe8) = (uint16_t)calc_out_off(rate, N);
         L2hcInitOnlyDecoder((long)h, (long)only); c->inited = 1;
@@ -158,24 +224,61 @@ int l2hc_dec_legacy_frame(void **ctx_slot, float *global_pcm, int rate, int ch,
         memcpy(global_pcm, pcm, (size_t)uVar12 * sizeof(float)); }
 
 
-    int bps = bits;
+    int raw_bits = bits;
+    int bps = raw_bits;
     if (bps < 0) bps = -bps;
     if (bps != 16 && bps != 24 && bps != 32) bps = 24;
     int bytes_per_sample = bps / 8;
     int stride = ch * bytes_per_sample;
     int off = *(uint16_t *)(m + 0x100);
+    int32_t *tmp32 = (int32_t *)temp;
+    if (raw_bits == -32) {
+        for (int n = 0; n < N; n++) {
+            for (int cc = 0; cc < ch; cc++) {
+                float fs = *(float *)(pcm + (size_t)cc * 0x1e00 + (size_t)(off + n) * 4);
+                uint8_t *p = out + (size_t)n * stride + (size_t)cc * 4;
+                if (fs != fs) {
+                    uint32_t u = signbit(fs) ? 0xffc00000u : 0x7fc00000u;
+                    memcpy(p, &u, 4);
+                } else {
+                    float v = fs / 8388607.0f;
+                    if (v > 1.0f) v = 1.0f;
+                    if (v < -1.0f) v = -1.0f;
+                    memcpy(p, &v, 4);
+                }
+            }
+        }
+        for (int cc = 0; cc < ch; cc++) {
+            memmove(pcm + (size_t)cc * 0x1e00, pcm + (size_t)cc * 0x1e00 + (size_t)N * 4,
+                    (size_t)N * 4);
+            memmove((unsigned char *)(global_pcm + (size_t)cc * 1920),
+                    (unsigned char *)(global_pcm + (size_t)cc * 1920) + (size_t)N * 4,
+                    (size_t)N * 4);
+        }
+        return 0;
+    }
     for (int n = 0; n < N; n++) {
         for (int cc = 0; cc < ch; cc++) {
             float fs = *(float *)(pcm + (size_t)cc * 0x1e00 + (size_t)(off + n) * 4);
-            double d = (double)fs;
-            double scale = 1.0, maxv, minv;
-            if (bps == 16) { scale = 1.0 / 256.0; maxv = 32767.0; minv = -32767.0; }
-            else if (bps == 24) { maxv = 8388607.0; minv = -8388607.0; }
-            else { scale = 256.0; maxv = 2147483647.0; minv = -2147483647.0; }
-            d *= scale;
-            if (d > 0.0) { d += 0.5; if (d > maxv) d = maxv; }
-            else { d -= 0.5; if (d < minv) d = minv; }
-            int64_t iv = (int64_t)d;
+            double scale, maxv;
+            if (bps == 16) { scale = 1.0 / 256.0; maxv = 32767.0; }
+            else if (bps == 24) { scale = 1.0; maxv = 8388607.0; }
+            else { scale = 256.0; maxv = 2147483647.0; }
+            double d = (double)fs * scale;
+            int64_t iv;
+            if (fs != fs) {
+                /* hw: fcmp/NAN takes the <=0 branch, fmaxnm(NaN,-max) -> -max */
+                iv = -(int64_t)maxv;
+            } else if (fs > 0.0f) {
+                d += 0.5;
+                if (!(d < maxv)) d = maxv;   /* fminnm */
+                iv = (int64_t)d;
+            } else {
+                d -= 0.5;
+                if (!(d > -maxv)) d = -maxv; /* fmaxnm */
+                iv = (int64_t)d;
+            }
+            if (bps == 24) tmp32[(size_t)n * ch + cc] = (int32_t)iv;
             uint8_t *p = out + (size_t)n * stride + (size_t)cc * bytes_per_sample;
             if (bps == 16) {
                 int16_t s16 = (int16_t)iv;
@@ -204,3 +307,5 @@ int l2hc_dec_legacy_frame(void **ctx_slot, float *global_pcm, int rate, int ch,
     }
     return 0;
 }
+
+

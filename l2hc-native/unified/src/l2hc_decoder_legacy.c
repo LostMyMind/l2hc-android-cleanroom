@@ -31,6 +31,23 @@ void abort(void);
 void *memset(void *, int, size_t);
 double pow(double,double);
 float sqrtf(float);
+/* Legacy dequant pow(10, ...) factor cache. Keyed by the integer scale
+ * value; the cached double is produced by the exact original expression, so
+ * repeated coefficients keep the identical libm bit pattern. */
+static inline double l2hc_legacy_pow10(int v) {
+    enum { POW10_CACHE_MIN = -128, POW10_CACHE_MAX = 127 };
+    static double cache[POW10_CACHE_MAX - POW10_CACHE_MIN + 1];
+    static unsigned char valid[POW10_CACHE_MAX - POW10_CACHE_MIN + 1];
+    if (v >= POW10_CACHE_MIN && v <= POW10_CACHE_MAX) {
+        int idx = v - POW10_CACHE_MIN;
+        if (!valid[idx]) {
+            cache[idx] = pow(10.0, (double)((float)v + 0.5 + (float)v + 0.5 + 13.0) / 20.0);
+            valid[idx] = 1;
+        }
+        return cache[idx];
+    }
+    return pow(10.0, (double)((float)v + 0.5 + (float)v + 0.5 + 13.0) / 20.0);
+}
 #define SQRT(x) sqrtf(x)
 #define NEON_ext(a,b,c,d) (a)
 static void sb_abort(void){ abort(); }
@@ -1089,7 +1106,7 @@ void ExcBitsToIndex(LegacyCtx *c,undefined8 param_2,int *param_3,int *param_4)
       iVar26 = (int)(short)((sVar5 - sVar25) * 5);
       local_78 = *(undefined8 *)param_3;
       UnpackBits64(&local_70,param_2,iVar26,&local_78);
-      puVar11 = PTR_HUFF_BITS_Q1_00134ea0;
+  puVar11 = PTR_HUFF_BITS_Q1_00134ea0;
       local_70 = local_70 << ((ulong)(uint)-iVar26 & 0x3f);
       if (iVar26 < 1) {
         iVar16 = 0;
@@ -1603,7 +1620,7 @@ UnpackHuffTabIdx(short *param_1,undefined8 param_2,undefined8 param_3,undefined8
   local_40 = 0;
   local_48 = param_1;
   uStack_30 = param_2;
-  UnpackBitsHuffman((undefined2*)param_1, PTR_HUF_CODE_INV_1_00134e88, param_2, param_4, param_3);
+  UnpackBitsHuffman((undefined2*)param_1, PTR_HUF_CODE_INV_1_00134e88, param_2, param_3, param_4);
   if ((uint)((long)*param_1 + -1) < 5) {
     if (*(long *)(lVar1 + 0x28) != local_28) {
 LAB_0012d010:
@@ -2628,8 +2645,7 @@ void L2hcDequantExcHHB(long param_1,long param_2,undefined8 param_3)
         psVar9 = psVar5;
         if (0x3b < sVar1) {
           do {
-            dVar10 = pow(10.0,(double)((float)(int)*psVar9 + 0.5 + (float)(int)*psVar9 + 0.5 + 13.0)
-                              / 20.0);
+            dVar10 = l2hc_legacy_pow10((int)*psVar9);
             uVar7 = uVar7 - 1;
             *pfVar8 = (float)(dVar10 + -1.0);
             pfVar8 = pfVar8 + 1;
@@ -2834,8 +2850,7 @@ void L2hcDequantExcHLB(long param_1,long param_2,undefined8 param_3)
         psVar9 = psVar5;
         if (0x3b < sVar1) {
           do {
-            dVar10 = pow(10.0,(double)((float)(int)*psVar9 + 0.5 + (float)(int)*psVar9 + 0.5 + 13.0)
-                              / 20.0);
+            dVar10 = l2hc_legacy_pow10((int)*psVar9);
             uVar7 = uVar7 - 1;
             *pfVar8 = (float)(dVar10 + -1.0);
             pfVar8 = pfVar8 + 1;
@@ -2928,8 +2943,7 @@ void L2hcDequantExcLHB(long param_1,long param_2,undefined8 param_3)
         psVar9 = psVar6;
         if (0x3b < sVar1) {
           do {
-            dVar10 = pow(10.0,(double)((float)(int)*psVar9 + 0.5 + (float)(int)*psVar9 + 0.5 + 13.0)
-                              / 20.0);
+            dVar10 = l2hc_legacy_pow10((int)*psVar9);
             uVar7 = uVar7 - 1;
             *pfVar8 = (float)(dVar10 + -1.0);
             pfVar8 = pfVar8 + 1;
@@ -3437,25 +3451,25 @@ void UnfoldMDCT(float *param_1,long param_2,ushort param_3,short param_4,float *
 float L2hcCorrFvec(long param_1,long param_2,short param_3)
 {
   int n=(int)param_3; int i=0;
-  float f11=0.f,f13=0.f,f14=0.f,f15=0.f;
+  volatile float a0=0.f,a1=0.f,a2=0.f,a3=0.f;
   while(i < n-7){
     float *a=(float*)(param_1+4L*i), *b=(float*)(param_2+4L*i);
-    f11 = a[1]*b[1] + f11 + a[0]*b[0];
-    f13 = a[3]*b[3] + f13 + a[2]*b[2];
-    f14 = a[5]*b[5] + f14 + a[4]*b[4];
-    f15 = a[7]*b[7] + f15 + a[6]*b[6];
+    a0 = a0 + a[0]*b[0]; a0 = a[1]*b[1] + a0;
+    a1 = a1 + a[2]*b[2]; a1 = a[3]*b[3] + a1;
+    a2 = a2 + a[4]*b[4]; a2 = a[5]*b[5] + a2;
+    a3 = a3 + a[6]*b[6]; a3 = a[7]*b[7] + a3;
     i += 8;
   }
   while(i < n-3){
     float *a=(float*)(param_1+4L*i), *b=(float*)(param_2+4L*i);
-    f11 = f11 + a[0]*b[0];
-    f13 = f13 + a[1]*b[1];
-    f14 = f14 + a[2]*b[2];
-    f15 = f15 + a[3]*b[3];
+    a0 = a0 + a[0]*b[0];
+    a1 = a1 + a[1]*b[1];
+    a2 = a2 + a[2]*b[2];
+    a3 = a3 + a[3]*b[3];
     i += 4;
   }
-  float r=(f14+f15)+(f11+f13);
-  while(i<n){ r += ((float*)(param_1+4L*i))[0]*((float*)(param_2+4L*i))[0]; i++; }
+  volatile float r=(a2+a3)+(a0+a1);
+  while(i<n){ r = r + ((float*)(param_1+4L*i))[0]*((float*)(param_2+4L*i))[0]; i++; }
   return r;
 }
 
@@ -3667,12 +3681,17 @@ void L2hcDequantOneSample(float param_1,float *param_2,ushort param_3,ulong para
   
   iVar1 = (int)param_4 >> 0x10;
   if ((short)param_3 < 1) {
-    fVar3 = ((float)(int)param_5 * 0.25 + (float)iVar1 + 0.5) * DAT_00136680;
+    double dq = (double)(int)param_5 * 0.25;
+    double t = ((double)iVar1 + 0.5) + dq;
+    fVar3 = (float)(t * (double)DAT_00136680);
   }
   else {
-    fVar3 = DAT_00136680 * (float)iVar1 +
-            ((float)(int)param_5 * 0.25 + (float)((int)(param_4 >> 0x10) >> 0x10) + 0.5) *
-            *(float *)(PTR_Q2I_NORM6_00136688 + (ulong)param_3 * 4);
+    float term1 = DAT_00136680 * (float)iVar1;
+    int iVar2 = (int)(param_4 >> 0x10) >> 0x10;
+    float norm = *(float *)(PTR_Q2I_NORM6_00136688 + (ulong)param_3 * 4);
+    double dq = (double)(int)param_5 * 0.25;
+    double t = ((double)iVar2 + 0.5) + dq;
+    fVar3 = term1 + (float)(t * (double)norm);
   }
   fVar2 = -(fVar3 * param_1);
   if ((param_4 & 0xffff) != 0) {
@@ -3705,8 +3724,7 @@ void L2hcPeakEnvelopDecoding(ulong param_1,float *param_2,short *param_3)
       uVar7 = (ulong)(uVar2 & 0xffff);
       pfVar8 = param_2;
       do {
-        dVar10 = pow(10.0,(double)((float)(int)*param_3 + 0.5 + (float)(int)*param_3 + 0.5 + 13.0) /
-                          20.0);
+        dVar10 = l2hc_legacy_pow10((int)*param_3);
         uVar7 = uVar7 - 1;
         *pfVar8 = (float)(dVar10 + -1.0);
         param_3 = param_3 + 1;
@@ -3740,8 +3758,7 @@ void L2hcPeakEnvelopDecoding(ulong param_1,float *param_2,short *param_3)
         pfVar8 = param_2 + (long)sVar5 * 4;
         uVar7 = (ulong)uVar2 & 0xffff;
         do {
-          dVar10 = pow(10.0,(double)((float)(int)*psVar9 + 0.5 + (float)(int)*psVar9 + 0.5 + 13.0) /
-                            20.0);
+          dVar10 = l2hc_legacy_pow10((int)*psVar9);
           uVar7 = uVar7 - 1;
           *pfVar8 = (float)(dVar10 + -1.0);
           psVar9 = psVar9 + 1;
@@ -3817,3 +3834,7 @@ void L2hcInitOnlyDecoder(long param_1,long param_2)
   }
   return;
 }
+
+
+
+

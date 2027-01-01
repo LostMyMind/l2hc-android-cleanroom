@@ -2,7 +2,7 @@
 
 本目录是 **L2HC 编解码器的唯一正式交付源码树**。一份 C 源码 + 一组来自 `build.sh`
 的编译宏，可以生成 host 回归二进制和 Android arm64 生产 SO；编码器由
-`AudioL2hcEncSetParam` 传入的采样率、帧长与码率动态选择路径，解码器通过五个
+`AudioL2hcEncSetParam` 传入的采样率、帧长与码率动态选择路径，解码器通过六个
 `AudioL2hcDec*` ABI 提供与华为原厂对齐的解码能力。
 
 ## 状态
@@ -47,7 +47,7 @@ NDK_CLANG=/path/to/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/clang bash buil
 - `-ffp-contract=off -fno-strict-aliasing -O2 -fPIC`
 - `-fstack-protector-strong -D_FORTIFY_SOURCE=2`
 - `-Wl,--pack-dyn-relocs=android -Wl,--no-undefined -Wl,-z,relro -Wl,-z,now -Wl,-z,noexecstack`
-- `exports.map`：导出 `AudioL2hcEnc*` 与 `AudioL2hcDec*` 共十一个 ABI 符号
+- `exports.map`：导出 `AudioL2hcEnc*` 与 `AudioL2hcDec*` 共十二个 ABI 符号
   （GetSize / Init / SetParam / Apply / GetParam / GetVersion），隐藏内部实现和全局变量；
   同时以 `-Wl,-s` 去除调试符号。
 

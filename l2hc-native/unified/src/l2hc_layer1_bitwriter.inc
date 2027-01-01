@@ -51,61 +51,62 @@ static float *g_cos_table_960 = NULL;
 static double *g_cos_table_960_d = NULL;
 #endif
 
-static void ensure_cos_tables(void) {
-    if (!g_cos_table_240) {
-        float *tbl = (float *)malloc(240 * 480 * sizeof(float));
-        const double factor = M_PI / 240.0;
-        for (int k = 0; k < 240; k++) {
-            const double k_term = ((double)k + 0.5) * factor;
-            for (int n = 0; n < 480; n++) {
-                double angle = ((double)n + 0.5 + 120.0) * k_term;
-                tbl[k * 480 + n] = (float)cos(angle);
-            }
+static float *build_cos_table(int N) {
+    const int stride = 2 * N;
+    float *tbl = (float *)malloc((size_t)N * (size_t)stride * sizeof(float));
+    if (!tbl) return NULL;
+    const double factor = M_PI / (double)N;
+    const double phase = (N == 960 && CLEANROOM_FIX_96K_PHASE != 0)
+                       ? (double)CLEANROOM_FIX_96K_PHASE : (double)(N / 2);
+    for (int k = 0; k < N; k++) {
+        const double k_term = ((double)k + 0.5) * factor;
+        for (int n = 0; n < stride; n++) {
+            double angle = ((double)n + 0.5 + phase) * k_term;
+            tbl[(size_t)k * stride + n] = (float)cos(angle);
         }
-        g_cos_table_240 = tbl;
     }
-    if (!g_cos_table_480) {
-        float *tbl = (float *)malloc(480 * 960 * sizeof(float));
-        const double factor = M_PI / 480.0;
-        for (int k = 0; k < 480; k++) {
-            const double k_term = ((double)k + 0.5) * factor;
-            for (int n = 0; n < 960; n++) {
-                double angle = ((double)n + 0.5 + 240.0) * k_term;
-                tbl[k * 960 + n] = (float)cos(angle);
-            }
-        }
-        g_cos_table_480 = tbl;
-    }
-    if (!g_cos_table_960) {
-        float *tbl = (float *)malloc(960 * 1920 * sizeof(float));
-        const double factor = M_PI / 960.0;
-        const double phase = (CLEANROOM_FIX_96K_PHASE != 0)
-                           ? (double)CLEANROOM_FIX_96K_PHASE : 480.0;
-        for (int k = 0; k < 960; k++) {
-            const double k_term = ((double)k + 0.5) * factor;
-            for (int n = 0; n < 1920; n++) {
-                double angle = ((double)n + 0.5 + phase) * k_term;
-                tbl[k * 1920 + n] = (float)cos(angle);
-            }
-        }
-        g_cos_table_960 = tbl;
-    }
+    return tbl;
+}
+
 #if CLEANROOM_FIX_96K_MDCT_ACC >= 2
-    if (!g_cos_table_960_d) {
-        double *tbl = (double *)malloc(960 * 1920 * sizeof(double));
-        const double factor = M_PI / 960.0;
-        const double phase = (CLEANROOM_FIX_96K_PHASE != 0)
-                           ? (double)CLEANROOM_FIX_96K_PHASE : 480.0;
-        for (int k = 0; k < 960; k++) {
-            const double k_term = ((double)k + 0.5) * factor;
-            for (int n = 0; n < 1920; n++) {
-                double angle = ((double)n + 0.5 + phase) * k_term;
-                tbl[k * 1920 + n] = cos(angle);
-            }
+static double *build_cos_table_d(int N) {
+    const int stride = 2 * N;
+    double *tbl = (double *)malloc((size_t)N * (size_t)stride * sizeof(double));
+    if (!tbl) return NULL;
+    const double factor = M_PI / (double)N;
+    const double phase = (N == 960 && CLEANROOM_FIX_96K_PHASE != 0)
+                       ? (double)CLEANROOM_FIX_96K_PHASE : (double)(N / 2);
+    for (int k = 0; k < N; k++) {
+        const double k_term = ((double)k + 0.5) * factor;
+        for (int n = 0; n < stride; n++) {
+            double angle = ((double)n + 0.5 + phase) * k_term;
+            tbl[(size_t)k * stride + n] = cos(angle);
         }
-        g_cos_table_960_d = tbl;
     }
+    return tbl;
+}
 #endif
+
+/* Only the non-FFT fallback needs these tables. Build the requested size
+ * lazily instead of allocating/computing all three during AudioL2hcEncInit,
+ * where the 48k/96k HW-MDCT paths never touch them. */
+static float *ensure_cos_table(int N) {
+    if (N == 240) {
+        if (!g_cos_table_240) g_cos_table_240 = build_cos_table(240);
+        return g_cos_table_240;
+    }
+    if (N == 480) {
+        if (!g_cos_table_480) g_cos_table_480 = build_cos_table(480);
+        return g_cos_table_480;
+    }
+    if (N == 960) {
+        if (!g_cos_table_960) g_cos_table_960 = build_cos_table(960);
+#if CLEANROOM_FIX_96K_MDCT_ACC >= 2
+        if (!g_cos_table_960_d) g_cos_table_960_d = build_cos_table_d(960);
+#endif
+        return g_cos_table_960;
+    }
+    return NULL;
 }
 
 /*
@@ -148,7 +149,7 @@ static inline void compute_fast_mdct(const float *in_2n, float *out_n, int N) {
         return;
     }
 #endif
-    const float *tbl = (N == 960) ? g_cos_table_960 : ((N == 240) ? g_cos_table_240 : g_cos_table_480);
+    const float *tbl = ensure_cos_table(N);
     const int stride = 2 * N;
     float norm = 2.0f / (float)N; /* Exact MDCT scale matches CodecTypeCheckGetMdctValues */
 #if CLEANROOM_FIX_96K_NORM
@@ -174,6 +175,24 @@ static inline void compute_fast_mdct(const float *in_2n, float *out_n, int N) {
         #endif
     }
 #endif
+    if (!tbl) {
+        /* Allocation failure fallback: evaluate the same table entries on
+         * the fly so the non-FFT path still produces identical samples. */
+        const double factor = M_PI / (double)N;
+        const double phase = (N == 960 && CLEANROOM_FIX_96K_PHASE != 0)
+                           ? (double)CLEANROOM_FIX_96K_PHASE : (double)(N / 2);
+        for (int k = 0; k < N; k++) {
+            const double k_term = ((double)k + 0.5) * factor;
+            float sum = 0.0f;
+            #pragma GCC unroll 8
+            for (int n = 0; n < stride; n++) {
+                double angle = ((double)n + 0.5 + phase) * k_term;
+                sum += in_2n[n] * (float)cos(angle);
+            }
+            out_n[k] = sum * norm;
+        }
+        return;
+    }
 #if CLEANROOM_FIX_96K_MDCT_ACC > 0
     if (N == 960) {
         for (int k = 0; k < N; k++) {
@@ -281,7 +300,9 @@ typedef struct {
     int t4_idx[L2HC_MAX_CHANNELS];
 
     const float *window;     /* Fvec: MDCT analysis window */
+    uint32_t guard_magic;    /* Clean-room secondary state guard */
 } L2hcEncoderState;
 
 #define L2HC_MAGIC 0x49825349
+#define L2HC_GUARD_MAGIC 0x5a5a5a5au
 

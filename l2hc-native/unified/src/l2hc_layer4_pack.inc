@@ -552,10 +552,24 @@ static void pack_lo_tail_res(L2hcEncoderState *st, L2hcBitWriter *w, int budget)
         int ms_ch = ch;
 
         if (bd < 1) {
+#if CLEANROOM_FIX_48K_RES_INV_SCALE
+            /* Huawei PackMDCTRes@0x2085c-0x208cc: 256.0f /
+             * (float)(int32_t)(1u << ((sf+7)&31)); sf=-8 wraps to INT_MIN
+             * (negative inv), and the 0.375 bias is added in double after
+             * converting the float product. */
+            uint32_t rsh = (uint32_t)(sfv + 7);
+            int32_t denom = (int32_t)(1u << (rsh & 31));
+            float inv = 256.0f / (float)denom;
+#else
             float inv = ldexpf(1.0f, 1 - sfv);
+#endif
             for (int k = sb; k < eb && budget > 0; k++) {
                 float sv = (k >= mb) ? 0.0f : (use_ms480 ? ((ms_ch == 0) ? (msL[k] + msR[k]) * 0.25f : (msL[k] - msR[k]) * 0.25f) : spec[k] * 0.5f);
+#if CLEANROOM_FIX_48K_RES_INV_SCALE
+                int val = (int)((double)(fabsf(sv) * inv) + 0.375);
+#else
                 int val = (int)(fabsf(sv) * inv + 0.375f);
+#endif
                 bw_write(w, val > 0 ? 1 : 0, 1);
                 budget--;
                 if (val > 0 && budget > 0) {

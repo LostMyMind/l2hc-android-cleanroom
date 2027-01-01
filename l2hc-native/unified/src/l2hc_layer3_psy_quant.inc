@@ -319,6 +319,15 @@ static inline float sf_ms_spec(float Lk, float Rk, int ch, int is_ms)
     return ((ch==0)?(Lk+Rk):(Lk-Rk))*0.25f;
 #endif
 }
+/* Exact Huawei GetScaleFactor@0x1d128 on a half-scale (Huawei) peak:
+ * double log * 1.4426950216293335 -> float -> ceilf -> clamp[-8,23]. */
+static inline int l2hc_hw_sf_from_half_peak(float peak)
+{
+    int v = (int)ceilf((float)(log((double)peak) * 1.4426950216293335));
+    if (v < -8) v = -8;
+    if (v > 23) v = 23;
+    return v;
+}
 /* Huawei [cfg+0xf0] maxbin ladder vs bitrate (N=960): measured by
  * LoCostParams3 hook on UpdateBandIdAndSF@0x1d220.  Passed to GetBandInfo
  * and gates the SF/cost spectrum upper bound. */
@@ -424,7 +433,7 @@ static void lo_sf_spec_compute(L2hcEncoderState *st)
 #endif
             int bw=(ctm[bb]+ctm[bb+1]-1)>>1;
             float _hz0=(float)(0.5*(double)st->sample_rate/(double)st->frame_samples);
-            int v=(int)(_hz0*(float)bw)-3492; if(v<0||v>8500) continue;
+            int v=(int)(_hz0*(float)bw)-3500; if(v<0||v>8500) continue;
             int df=pkm[0][bb]-pkm[1][bb]; if(df<0)df=-df;
             if(df>2) sf_is_ms=1;
         }
@@ -547,7 +556,14 @@ static void lo_sf_spec_compute(L2hcEncoderState *st)
         /* phase-4a (0x1e4d4): unconditional 0<MAXLOG-(sf-1)<=0.15 -> sf-- */
         for (int b = 0; b < n; b++) {
             float frac = logpk[b] - (float)(sf[b] - 1);
+#if CLEANROOM_FIX_LO_P4A_NEG7
+            /* Huawei phase-4a csel (0x1e554): demote sf==-7 to -8 as well,
+             * clamping the result at -8. */
+            if (frac > 0.0f && frac <= 0.15f)
+                sf[b] = (sf[b] > -8) ? (sf[b] - 1) : -8;
+#else
             if (frac > 0.0f && frac <= 0.15f && sf[b] > -7) sf[b]--;
+#endif
         }
 #endif
 #ifndef SKIP_PHASE4B
@@ -668,14 +684,14 @@ static void lo_compute_sns_psy_full(const L2hcEncoderState *st, int n) {
 #if CLEANROOM_FIX_LO_SNS_MS_AUTO
     /* Clean-room CheckMS@0x1dbb8 (verified 100/100 vs Huawei):
      * MS(s0=0.5) iff exists band b with band-center
-     *   v = 50*((ct[b]+ct[b+1]-1)>>1) - 3492  in [0,8500]
+     *   v = 50*((ct[b]+ct[b+1]-1)>>1) - 3500  in [0,8500]
      * and |peakSF0[b]-peakSF1[b]| > 2. */
     {
         const int16_t *ct = &BAND_480_LOW_BR[st->band_table_idx*33];
         int ms = 0;
         for (int bb = 0; bb < n && !ms; bb++) {
             int bw = (ct[bb] + ct[bb+1]-1) >> 1;
-            int v = 50 * bw - 3492;
+            int v = 50 * bw - 3500;
             if (v < 0 || v > 8500) continue;
             int df = g_ms_peak_sf[0][bb] - g_ms_peak_sf[1][bb]; if (df < 0) df = -df;
             if (df > 2) ms = 1;
@@ -1702,8 +1718,12 @@ static void hw_cost_pass_v8(L2hcEncoderState *st, int t, int ch,
 #endif
 #endif
         for(int k=tbl[b];k<hi&&k<_mb;k++){ float a=fabsf(spec[k])*0.5f; if(a>peak)peak=a; }
+#if CLEANROOM_FIX_48K_SF_EXACT
+        int v = l2hc_hw_sf_from_half_peak(peak);
+#else
         int v=(int)ceilf(logf(peak)*1.4426950216293335f);
         if(v<-8)v=-8; if(v>23)v=23;
+#endif
 #if CLEANROOM_FIX_LO_COST_SF_CLAMP
         /* Huawei UpdateBandIdAndSF@0x1d2c4: w23 = fcvtzs(min(1.25/da - 43448, 0)) = 0,
          * and every cost SF is clamped with csel w, w, w23, gt (i.e. max(sf, 0)).
@@ -2118,12 +2138,22 @@ static void select_band_table_and_compute_sf(L2hcEncoderState *st) {
                 float peak = 1e-12f;
                 for (int k = start; k < end; k++) {
                     float a = fabsf(spec[k]);
+#if CLEANROOM_FIX_48K_SF_EXACT
+                    if (N == 480) a *= 0.5f;
+#endif
 #if CLEANROOM_FIX_96K_SELTABLE
                     if (N == 960) a *= 0.5f;
 #endif
                     if (a > peak) peak = a;
                 }
-                int sf = (int)(
+#if CLEANROOM_FIX_48K_SF_EXACT
+                int sf;
+                if (N == 480) {
+                    sf = l2hc_hw_sf_from_half_peak(peak);
+                } else
+#endif
+                {
+                sf = (int)(
 #if CLEANROOM_FIX_48K_SF_FLOOR
                     N == 480 ?
 #if CLEANROOM_FIX_96K_SFLOG2
@@ -2140,6 +2170,7 @@ static void select_band_table_and_compute_sf(L2hcEncoderState *st) {
             );
                 if (sf < -8) sf = -8;
                 if (sf > 23) sf = 23;
+                }
                 cost += (float)((end - start) * (L2HC96_PSY_COST_SF_RT(st, sf)));
             }
         }
@@ -2346,9 +2377,18 @@ static void select_band_table_and_compute_sf(L2hcEncoderState *st) {
             float peak = 1e-12f;
             for (int k = start; k < end; k++) {
                 float a = fabsf(spec[k]);
+#if CLEANROOM_FIX_48K_SF_EXACT
+                if (N == 480) a *= 0.5f;
+#endif
                 if (a > peak) peak = a;
             }
+#if CLEANROOM_FIX_48K_SF_EXACT
+            int sf = (N == 480)
+                ? l2hc_hw_sf_from_half_peak(peak)
+                : (int)(
+#else
             int sf = (int)(
+#endif
 #if CLEANROOM_FIX_48K_SF_FLOOR
                 (N == 480) ? floorf(logf(peak) * 1.4426950408889634f) :
 #endif
@@ -2644,6 +2684,51 @@ static int count_frame_bits_frac(L2hcEncoderState *st, int gain, int fg) {
 #if CLEANROOM_FIX_LO_QUANT_MS
 static int huawei_check_ms_exact(L2hcEncoderState *st);
 #endif
+#if CLEANROOM_FIX_HW_POW2_APPROX
+/* Huawei AudioL2hcPowFloat(2.0f, (float)scale) @0x176d4 is a fast log2/exp2
+ * approximation, not exact powf/ldexpf. For base 2 its mantissa polynomial
+ * cancels to exactly 0, but rounding of scale*ln2 * log2e can truncate to
+ * scale-1 (e.g. scale 15 returns 0x46fffff7 = 32767.982421875). QuantMDCT
+ * computes inv_step = 1.0f / AudioL2hcPowFloat(2.0f, scale); using exact
+ * 2^-scale flips boundary q values on natural playback. Replicate the exact
+ * float operation order below. */
+static inline float l2hc_hw_bits_f32(uint32_t u) {
+    float f; memcpy(&f, &u, sizeof f); return f;
+}
+static inline uint32_t l2hc_hw_f32_bits(float f) {
+    uint32_t u; memcpy(&u, &f, sizeof u); return u;
+}
+static inline float l2hc_hw_pow2f(int scale) {
+    const float ln2    = l2hc_hw_bits_f32(0x3f317218u);
+    const float log2e  = l2hc_hw_bits_f32(0x3fb8aa3bu);
+    const float d1_0   = l2hc_hw_bits_f32(0x3f800000u);
+    const float d1_1   = l2hc_hw_bits_f32(0x3d2aa390u);
+    const float d4x_0  = l2hc_hw_bits_f32(0x3f800001u);
+    const float d4x_1  = l2hc_hw_bits_f32(0x3c0897a6u);
+    const float d3y_0  = l2hc_hw_bits_f32(0x3e2aaa6au);
+    const float d3y_1  = l2hc_hw_bits_f32(0x394d4a8bu);
+    const float d2x_0  = l2hc_hw_bits_f32(0x3f00000au);
+    const float d2x_1  = l2hc_hw_bits_f32(0x3ab91bcbu);
+    /* base=2.0f: exponent e=1, mantissa x=1.0f; mantissa polynomial == 0.0f */
+    float t   = ln2 * (float)scale;
+    float l2  = t * log2e;
+    int   w9  = (int)l2;
+    float w9f = (float)w9;
+    float r   = t - w9f * ln2;
+    float r2  = r * r;
+    float r4  = r2 * r2;
+    float c0  = d3y_0 * r + d2x_0;
+    float c1  = d3y_1 * r + d2x_1;
+    float e0  = d4x_0 * r + d1_0;
+    float e1  = d4x_1 * r + d1_1;
+    float vl  = e0 + c0 * r2;
+    float vh  = e1 + c1 * r2;
+    float s   = vl + r4 * vh;
+    uint32_t bits = l2hc_hw_f32_bits(s) + ((uint32_t)w9 << 23);
+    return l2hc_hw_bits_f32(bits);
+}
+#endif
+
 static void quantize_spectrum(L2hcEncoderState *st, int ch) {
 #ifdef DIAG_SFINJ
     if (!NATIVE_SF && CLEANROOM_FIX_LO_RATE144 && st->frame_samples==960 && st->bitrate_kbps==144 && g_dual_frame>=0 && g_dual_frame<100) {
@@ -2914,7 +2999,11 @@ static void quantize_spectrum(L2hcEncoderState *st, int ch) {
                 for (int k = qs; k < qe; k++) { q[k]=0; sign[k]=0; }
                 continue;
             }
+            #if CLEANROOM_FIX_HW_POW2_APPROX
+            float step = 1.0f / l2hc_hw_pow2f(qsc);
+#else
             float step = ldexpf(1.0f, -qsc);
+#endif
             float rnd = (exbd == 1) ? 0.375f : 0.5f;
             int mx = (1 << exbd) - 1;
             for (int k = qs; k < qe; k++) {
@@ -2941,7 +3030,11 @@ static void quantize_spectrum(L2hcEncoderState *st, int ch) {
         }
 
         int max_val = (1 << bd) - 1;
+        #if CLEANROOM_FIX_HW_POW2_APPROX
+        float inv_step = 1.0f / l2hc_hw_pow2f(st->quant_scale[ch][b]);
+#else
         float inv_step = ldexpf(1.0f, -st->quant_scale[ch][b]);
+#endif
         float rounding = (bd == 1) ? 0.375f : 0.5f;
         for (int k = start_bin; k < end_bin; k++) {
             float val = spec[k];
@@ -4124,7 +4217,7 @@ static int joint_exact_goal(L2hcEncoderState *st, int ch) {
  * S0/S1 = GetScaleFactor(L/R mdct*0.5, T1,T2,da);
  * F0/F1 = GetScaleFactor(MdctMS(L/R mdct*0.5), T1,T2,da);
  * w28 = sum W*(S0+S1), w21 = sum W*(F0+F1),
- * w22 = 1 iff flag!=0 and exists b with 0 <= 50*((T1+T2)>>1)-3492 <= 8500
+ * w22 = 1 iff flag!=0 and exists b with 0 <= 50*((T1+T2)>>1)-3500 <= 8500
  *       and |S0[b]-S1[b]| > 2.
  * Header ms bit = (w28 > w21 && w22 == 0). */
 static int huawei_check_ms_exact(L2hcEncoderState *st) {
@@ -4143,7 +4236,11 @@ static int huawei_check_ms_exact(L2hcEncoderState *st) {
 #endif
     const int n480_normal = (st->frame_samples == 480 && !LO_GAIN_ACTIVE(st));
     const int da = n480_normal ? L2HC_NUM_BANDS : (g_dual_wide ? L2HC_NUM_BANDS : lo_active_bands(st));
+#if CLEANROOM_FIX_LO_CHECKMS_MAXBIN480
+    const int maxbin = (n480_normal || g_dual_wide) ? st->frame_samples : lo_w3_maxbin(st);
+#else
     const int maxbin = g_dual_wide ? st->frame_samples : lo_w3_maxbin(st);
+#endif
     const int gi = st->band_table_idx;
     const int16_t *tbl = n480_normal ? &BAND_480[gi * 33] : (g_dual_wide ? &BAND_960[gi * 33] : &BAND_480_LOW_BR[gi * 33]);
     const int hi_last = n480_normal ? 479 : (g_dual_wide ? 959 : 479);
@@ -4172,7 +4269,7 @@ static int huawei_check_ms_exact(L2hcEncoderState *st) {
         w28 += W * (s[0] + s[1]);
         w21 += W * (s[2] + s[3]);
         float _hz = (float)(0.5 * (double)st->sample_rate / (double)st->frame_samples);
-        int v = (int)(_hz * (float)((lo + hi) >> 1)) - 3492;
+        int v = (int)(_hz * (float)((lo + hi) >> 1)) - 3500;
         /* Huawei CheckMS skips the w22 band-peak guard when cfg+0x1012 == 0
          * (N=480 normal flag0 path); only the M/S cost comparison is used. */
         if (!n480_normal && !g_dual_wide && v >= 0 && v <= 8500 && abs(s[0] - s[1]) > 2) w22 = 1;
@@ -4718,7 +4815,7 @@ static void joint_scale_frac_search(L2hcEncoderState *st) {
         int w22 = 0;
         for (int b = 0; b < da; b++) {
             int bw = (ct[b] + ct[b+1] - 1) >> 1;
-            int v = 50 * bw - 3492;
+            int v = 50 * bw - 3500;
             if (v < 0 || v > 8500) continue;
             int d = g_ms_peak_sf[0][b] - g_ms_peak_sf[1][b]; if (d < 0) d = -d;
             if (d > 2) { w22 = 1; break; }

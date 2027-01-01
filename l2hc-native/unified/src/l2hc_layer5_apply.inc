@@ -1,21 +1,26 @@
 int AudioL2hcEncApply(void *encoder, L2hcEncIo *io) {
-    if (!encoder || !io || !io->in_buffer || !io->out_buffer) {
-        return -1;
-    }
+    if (!encoder) return -24;
+    if (((uintptr_t)encoder & 7u) != 0) return -25;
     L2hcEncoderState *st = (L2hcEncoderState *)encoder;
-    if (st->magic != L2HC_MAGIC) return -1;
+    if (st->magic != L2HC_MAGIC) return -26;
+    if (st->guard_magic != L2HC_GUARD_MAGIC) return -27;
+    if (!io) return -28;
+    if (((uintptr_t)io & 7u) != 0) return -29;
+    if (!io->in_buffer) return -30;
+    if (((uintptr_t)io->in_buffer & 7u) != 0) return -31;
+
+    const int N = st->frame_samples;
+    const int channels = st->channels;
+    const int bytes_per_sample = st->bps / 8;
+    const uint32_t expected_in = (uint32_t)(N * channels * bytes_per_sample);
+    if (io->in_bytes != expected_in) return -32;
+    if (!io->out_buffer) return -33;
+    if (((uintptr_t)io->out_buffer & 7u) != 0) return -34;
 
 #if CLEANROOM_FIX_LO_N480_GAIN
     g_lo_n480_active = (st->frame_samples == 480 && L2HC_EFF_BR(st) < 300);
 #endif
-    const int N = st->frame_samples;
-    const int channels = st->channels;
-    const int bytes_per_sample = st->bps / 8;
-    const uint32_t expected_in = N * channels * bytes_per_sample;
-
-    if (io->in_bytes < expected_in) {
-        return -2;
-    }
+    
 
     /*
      * 1. Unpack PCM input to 24-bit float range [-8388608, 8388607]
@@ -56,7 +61,7 @@ int AudioL2hcEncApply(void *encoder, L2hcEncIo *io) {
     float win_in[2 * L2HC_MAX_FRAME_SAMPLES];
     for (int ch = 0; ch < channels; ch++) {
 #if CLEANROOM_FIX_96K_ALIGN || CLEANROOM_FIX_48K_ALIGN
-        if ((N == 960 && CLEANROOM_FIX_96K_ALIGN) || (N == 480 && CLEANROOM_FIX_48K_ALIGN)) {
+        if ((N == 960 && CLEANROOM_FIX_96K_ALIGN != 0) || (N == 480 && CLEANROOM_FIX_48K_ALIGN != 0)) {
             /* Huawei alignment: previous frame at offset ALIGN-N, current at ALIGN.
              * The first frame has zero history, so single-frame bit-exact checks
              * cannot detect a dropped-history regression. Keep the visible tail
@@ -132,7 +137,7 @@ int AudioL2hcEncApply(void *encoder, L2hcEncIo *io) {
 #endif
 #if CLEANROOM_FIX_LO_CHECKMS_EXACT || CLEANROOM_FIX_LO_MS_QUANT
     /* Clean-room Huawei CheckMS@0x1dbb8 w22 (100/100 vs t1 96k & 144k):
-     * if any band-centre 50*bw-3492 in [0,8500] has |peakSF0-peakSF1|>2,
+     * if any band-centre 50*bw-3500 in [0,8500] has |peakSF0-peakSF1|>2,
      * CheckMS inverts MdctMS back to L/R before quantisation, so the M/S
      * transform below must be skipped.  Same predicate as header ms_flag. */
     int msq_is_ms = 0;
@@ -140,7 +145,7 @@ int AudioL2hcEncApply(void *encoder, L2hcEncIo *io) {
         const int16_t *_ct = &BAND_480_LOW_BR[st->band_table_idx*33];
         for (int _b = 0; _b < 32; _b++) {
             int _bw = (_ct[_b] + _ct[_b+1] - 1) >> 1;
-            int _v = 50*_bw - 3492;
+            int _v = 50*_bw - 3500;
             if (_v < 0 || _v > 8500) continue;
             int _d = g_ms_peak_sf[0][_b] - g_ms_peak_sf[1][_b];
             if (_d < 0) _d = -_d;
@@ -259,16 +264,26 @@ int AudioL2hcEncApply(void *encoder, L2hcEncIo *io) {
                 float peak = 1e-10f;
                 for (int k = start; k < end; k++) {
                     float a = fabsf(spec[k]);
+#if CLEANROOM_FIX_48K_SF_EXACT
+                    if (N == 480) a *= 0.5f;
+#endif
 #if CLEANROOM_FIX_96K_SELTABLE
                     if (N == 960) a *= 0.5f;
 #endif
                     if (a > peak) peak = a;
                 }
                 /* Huawei GetScaleFactor@0x1d128 computes ceil(log2(pk)) on
-                 * half-scale spectrum; self stores 2x spectrum, so floor(log2)
-                 * of the stored peak is the exact match.  Truncation toward
-                 * zero would give +1 on negative scale factors. */
+                 * half-scale spectrum.  For N=480 (the only N reaching this
+                 * block in the production build) evaluate the exact Huawei
+                 * formula on the half-scale peak.  floor(log2(2*pk)) is equal
+                 * except when the stored peak is an exact power of two. */
+#if CLEANROOM_FIX_48K_SF_EXACT
+                int sf = (N == 480)
+                    ? l2hc_hw_sf_from_half_peak(peak)
+                    : (int)floorf(
+#else
                 int sf = (int)floorf(
+#endif
 #if CLEANROOM_FIX_96K_SFLOG2
                 log2f(peak)
 #else
@@ -365,6 +380,9 @@ int AudioL2hcEncApply(void *encoder, L2hcEncIo *io) {
     /* 7. Flush to output buffer */
     bw_flush(&bw, io->out_buffer, st->target_frame_bytes);
     io->out_bytes = (uint32_t)st->target_frame_bytes;
+    if (io->out_bytes < 0x560u) {
+        memset(io->out_buffer + io->out_bytes, 0, 0x560u - io->out_bytes);
+    }
 
     return 0;
 }

@@ -31,11 +31,16 @@ typedef struct {
     uint32_t       out_bytes;
 } __attribute__((aligned(8))) L2hcEncIo;
 
+/* Shared 96-byte AudioL2hc*GetVersion block (same for encoder and decoder). */
+extern const unsigned char l2hc_version_block[96];
+
 /* Standard L2HC C ABI exports (matches libl2hc.so) */
 int AudioL2hcEncGetSize(uint32_t *size);
 int AudioL2hcEncInit(void **encoder, void *buffer, uint32_t size);
 int AudioL2hcEncSetParam(void *encoder, const L2hcEncParam *param);
 int AudioL2hcEncApply(void *encoder, L2hcEncIo *io);
+int AudioL2hcEncGetParam(void *encoder, L2hcEncParam *param);
+int AudioL2hcEncGetVersion(void *out);
 
 /* High-level direct API */
 typedef void* l2hc_native_t;

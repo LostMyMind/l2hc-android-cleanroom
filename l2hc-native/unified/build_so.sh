@@ -54,5 +54,5 @@ DEFS="$(grep -oE '\-D[A-Za-z0-9_]+(=[^ \\]+)?' "$HERE/build.sh" | sort -u | tr '
   $DEFS -I "$HERE/src" \
   "$HERE/src/l2hc_native.c" "$HERE/src/l2hc_decoder.c" \
   "$HERE/src/l2hc_decoder_bridge.c" "$HERE/src/l2hc_decoder_legacy.c" \
-  "$HERE/src/l2hc_decoder_rodata.c" "$HERE/getparam_shim.c" -o "$OUT" -lm
+  "$HERE/src/l2hc_decoder_rodata.c" -o "$OUT" -lm
 echo "built $OUT"

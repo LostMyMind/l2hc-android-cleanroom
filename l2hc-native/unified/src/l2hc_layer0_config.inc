@@ -1200,6 +1200,14 @@ typedef struct {
 #ifndef CLEANROOM_FIX_LO_C0_SEL480
 #define CLEANROOM_FIX_LO_C0_SEL480 0
 #endif
+/* Huawei CheckMS for N=480 normal frame (cfg+0x1012 == 0): full 32-band
+ * table uses all 480 bins; do not apply the low-rate w3/rate maxbin cap. */
+#ifndef CLEANROOM_FIX_LO_CHECKMS_MAXBIN480
+#define CLEANROOM_FIX_LO_CHECKMS_MAXBIN480 0
+#endif
+#ifndef CLEANROOM_FIX_LO_P4A_NEG7
+#define CLEANROOM_FIX_LO_P4A_NEG7 0
+#endif
 #if CLEANROOM_FIX_LO_N480_GAIN
 extern int g_lo_n480_active;
 #if CLEANROOM_FIX_LO_N480_FLAG
