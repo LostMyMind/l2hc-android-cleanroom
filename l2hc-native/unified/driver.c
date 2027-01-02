@@ -26,10 +26,11 @@ int main(int argc, char **argv) {
     void *buf = malloc(sz);
     void *enc = NULL;
     AudioL2hcEncInit(&enc, buf, sz);
-    L2hcEncParam p; memset(&p, 0, sizeof(p));
+    L2hcEncParam p __attribute__((aligned(8))); memset(&p, 0, sizeof(p));
     p.sample_rate = rate; p.bps = 24; p.channels = 2;
     p.frame_samples = (int16_t)N; p.bitrate_kbps = br;
-    AudioL2hcEncSetParam(enc, &p);
+    int sprc = AudioL2hcEncSetParam(enc, &p);
+    if (sprc != 0) { printf("SetParam rc=%d\n", sprc); return 5; }
 
     L2hcEncIo io = {0};
     static uint8_t out[16384];

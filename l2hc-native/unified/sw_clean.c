@@ -11,15 +11,15 @@ static int per;
 static void* new_enc(int br){
     uint32_t sz=0; AudioL2hcEncGetSize(&sz);
     void* buf=calloc(1,sz+64); void* enc=NULL; AudioL2hcEncInit(&enc,buf,sz);
-    L2hcEncParam p; memset(&p,0,sizeof(p));
+    L2hcEncParam p __attribute__((aligned(8))); memset(&p,0,sizeof(p));
     p.sample_rate=96000; p.bps=24; p.channels=2; p.frame_samples=(int16_t)960; p.bitrate_kbps=br;
-    AudioL2hcEncSetParam(enc,&p);
+    int rc=AudioL2hcEncSetParam(enc,&p); if(rc!=0){fprintf(stderr,"SetParam rc=%d\n",rc);exit(5);}
     return enc;
 }
 static void set_rate(void* enc,int br){
-    L2hcEncParam p; memset(&p,0,sizeof(p));
+    L2hcEncParam p __attribute__((aligned(8))); memset(&p,0,sizeof(p));
     p.sample_rate=96000; p.bps=24; p.channels=2; p.frame_samples=(int16_t)960; p.bitrate_kbps=br;
-    AudioL2hcEncSetParam(enc,&p);
+    int rc=AudioL2hcEncSetParam(enc,&p); if(rc!=0){fprintf(stderr,"SetParam rc=%d\n",rc);exit(5);}
 }
 static void dump(const char* path,void* enc,int f0,int nf){
     static uint8_t out[16384]; L2hcEncIo io={0}; io.out_buffer=out;
