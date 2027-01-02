@@ -328,6 +328,48 @@ static inline int l2hc_hw_sf_from_half_peak(float peak)
     if (v > 23) v = 23;
     return v;
 }
+/* Exact Huawei UpdateBandIdAndSF cost floor w23:
+ * frame_ms = 1000.0f * N / rate; ratio = target_frame_bits / (frame_ms * ch);
+ * w23 = trunc_toward_zero(min(0.0, (200.0f - ratio) * 0.02)).
+ * Note: no +7 header-bit term (verified against w23 register at 0x1da70). */
+static inline int l2hc_hw_cost_thr(const L2hcEncoderState *st)
+{
+    const float frame_ms = 1000.0f * (float)st->frame_samples / (float)st->sample_rate;
+    const float ratio = (float)st->target_frame_bits / (frame_ms * (float)st->channels);
+    const double d = (double)(200.0f - ratio) * 0.02;
+    return (int)(d > 0.0 ? 0.0 : d);
+}
+static inline int l2hc_hw_cost_sf(const L2hcEncoderState *st, int sf)
+{
+    const int thr = l2hc_hw_cost_thr(st);
+    return sf > thr ? sf : thr;
+}
+/* Huawei N960 high-rate HWSF path invokes UpdateBandIdAndSF once per channel
+ * with channels=1 and the frame payload bits split across channels; each call
+ * re-adds the 7-bit frame header before computing w23.  Reproduce that exact
+ * per-channel threshold (cfg+0xec payload share, +7 header, frame_ms * 1). */
+static inline int l2hc_hw_cost_thr_ch(const L2hcEncoderState *st, int ch)
+{
+    const int total = st->target_frame_bits;
+    const int payload = total > 7 ? total - 7 : 0;
+    int share;
+    if (st->channels <= 1) {
+        share = payload;
+    } else if (st->channels == 2) {
+        share = payload / 2 + ((ch & 1) ? (payload % 2) : 0);
+    } else {
+        share = payload / st->channels + (ch == st->channels - 1 ? payload % st->channels : 0);
+    }
+    const float frame_ms = 1000.0f * (float)st->frame_samples / (float)st->sample_rate;
+    const float ratio = (float)(share + 7) / frame_ms;
+    const double d = (double)(200.0f - ratio) * 0.02;
+    return (int)(d > 0.0 ? 0.0 : d);
+}
+static inline int l2hc_hw_cost_sf_ch(const L2hcEncoderState *st, int sf, int ch)
+{
+    const int thr = l2hc_hw_cost_thr_ch(st, ch);
+    return sf > thr ? sf : thr;
+}
 /* Huawei [cfg+0xf0] maxbin ladder vs bitrate (N=960): measured by
  * LoCostParams3 hook on UpdateBandIdAndSF@0x1d220.  Passed to GetBandInfo
  * and gates the SF/cost spectrum upper bound. */
@@ -2171,7 +2213,7 @@ static void select_band_table_and_compute_sf(L2hcEncoderState *st) {
                 if (sf < -8) sf = -8;
                 if (sf > 23) sf = 23;
                 }
-                cost += (float)((end - start) * (L2HC96_PSY_COST_SF_RT(st, sf)));
+                cost += (float)((end - start) * l2hc_hw_cost_sf(st, sf));
             }
         }
         if (cost < min_cost) {
@@ -2202,13 +2244,10 @@ static void select_band_table_and_compute_sf(L2hcEncoderState *st) {
         /* Huawei computes w23 at UpdateBandIdAndSF+0x40..0xa4:
          * frame_ms = 1000.0f * N / rate (cfg+0xf8);
          * w23 = trunc_toward_zero(min(0.0, (200.0f -
-         *       (float)(target_frame_bits + 7) / (frame_ms * channels)) * 0.02)).
+         *       (float)target_frame_bits / (frame_ms * channels)) * 0.02)).
          * This clamps the per-band SF cost at a frame/bitrate-dependent floor
          * (negative for non-silent low-cost frames, 0 for silent frames). */
-        const float hw_frame_ms = 1000.0f * (float)st->frame_samples / (float)st->sample_rate;
-        const float hw_ratio = (float)(st->target_frame_bits + 7) / (hw_frame_ms * (float)st->channels);
-        const double hw_w23_d = (double)(200.0f - hw_ratio) * 0.02;
-        const int hw_w23 = (int)(hw_w23_d > 0.0 ? 0.0 : hw_w23_d);
+        const int hw_w23 = l2hc_hw_cost_thr(st);
         float best_cost = 1e30f;
         int bt = best_t;
         for (int t = 0; t < 8; t++) {
@@ -2308,9 +2347,8 @@ static void select_band_table_and_compute_sf(L2hcEncoderState *st) {
                         float a = fabsf(sp[k]) * 0.5f;
                         if (a > pk) pk = a;
                     }
-                    int sf = (int)ceilf(logf(pk) * 1.4426950408889634f);
-                    if (sf < -8) sf = -8; if (sf > 23) sf = 23;
-                    c += (float)((tt[b + 1] - tt[b]) * (L2HC96_PSY_COST_SF_RT(st, sf)));
+                    int sf = l2hc_hw_sf_from_half_peak(pk);
+                    c += (float)((tt[b + 1] - tt[b]) * l2hc_hw_cost_sf_ch(st, sf, ch));
                 }
                 if (c < best_c) { best_c = c; best_ct = t; }
             }
